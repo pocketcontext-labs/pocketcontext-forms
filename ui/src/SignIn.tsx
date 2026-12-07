@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api, type AuthMode } from "./api";
 import Brand from "./Brand";
 import { message } from "./errors";
@@ -13,49 +13,12 @@ export default function SignIn() {
   const [email, setEmail] = useState("");
   const [otpId, setOtpId] = useState("");
   const [emailCode, setEmailCode] = useState("");
+  const completedDropReturn = useRef(false);
+  const completedEmailLink = useRef(false);
 
+  // Load auth mode on mount.
   useEffect(() => {
     let active = true;
-    const params = new URLSearchParams(window.location.search);
-    const dropCode = params.get("code");
-    const dropState = params.get("state");
-    if (dropCode && dropState) {
-      setBusy(true);
-      api
-        .loginWithDrop(dropCode, dropState)
-        .then(() => {
-          window.history.replaceState({}, "", window.location.pathname + window.location.hash);
-        })
-        .catch((e) => {
-          if (active) setError(message(e));
-        })
-        .finally(() => {
-          if (active) setBusy(false);
-        });
-    }
-
-    // Check email magic link hash (#/login?otpId=...&token=...)
-    const hash = window.location.hash;
-    if (hash.startsWith("#/login?")) {
-      const hp = new URLSearchParams(hash.slice("#/login?".length));
-      const hOtp = hp.get("otpId");
-      const hTok = hp.get("token") || hp.get("password");
-      if (hOtp && hTok) {
-        setBusy(true);
-        api
-          .loginEmail(hOtp, hTok)
-          .then(() => {
-            window.location.hash = "";
-          })
-          .catch((e) => {
-            if (active) setError(message(e));
-          })
-          .finally(() => {
-            if (active) setBusy(false);
-          });
-      }
-    }
-
     api
       .loginMode()
       .then((res) => {
@@ -68,8 +31,55 @@ export default function SignIn() {
       });
     return () => {
       active = false;
-      api.cancelLogin();
     };
+  }, []);
+
+  // Complete Drop federated sign-in callback (#code=...&state=... from response_mode=fragment).
+  useEffect(() => {
+    if (!dropSignIn || completedDropReturn.current) return;
+    const rawHash = window.location.hash.startsWith("#")
+      ? window.location.hash.slice(1)
+      : "";
+    const hashParams = new URLSearchParams(rawHash);
+    const searchParams = new URLSearchParams(window.location.search);
+    const code = hashParams.get("code") || searchParams.get("code");
+    const state = hashParams.get("state") || searchParams.get("state");
+    if (!code || !state) return;
+    completedDropReturn.current = true;
+    window.history.replaceState(null, "", window.location.pathname);
+    setBusy(true);
+    setError("");
+    void api
+      .loginWithDrop(code, state)
+      .catch(() => {
+        setError("Could not sign in with Drop. Try again or use the email code.");
+      })
+      .finally(() => {
+        setBusy(false);
+      });
+  }, [dropSignIn]);
+
+  // Complete email magic link callback (#/login?otpId=...&otp=...).
+  useEffect(() => {
+    if (completedEmailLink.current) return;
+    const hash = window.location.hash;
+    if (!hash.startsWith("#/login?")) return;
+    const hp = new URLSearchParams(hash.slice("#/login?".length));
+    const hOtp = hp.get("otpId");
+    const hTok = hp.get("otp") || hp.get("token") || hp.get("password");
+    if (!hOtp || !hTok) return;
+    completedEmailLink.current = true;
+    window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    setBusy(true);
+    setError("");
+    void api
+      .loginEmail(hOtp, hTok)
+      .catch((e) => {
+        setError(message(e));
+      })
+      .finally(() => {
+        setBusy(false);
+      });
   }, []);
 
   const attempt = async (action: () => Promise<unknown>) => {
@@ -185,7 +195,7 @@ export default function SignIn() {
                   href="/api/drop/sign-in"
                   className="pc-btn pc-btn--primary w-full"
                 >
-                  Sign in with Drop
+                  {busy ? "Signing in with Drop…" : "Sign in with Drop"}
                 </a>
                 <p className="text-xs text-center text-[var(--pc-text-muted)]">
                   or request a one-time email code
