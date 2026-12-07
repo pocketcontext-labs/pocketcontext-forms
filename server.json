@@ -1,0 +1,113 @@
+{
+  "authCollection": "users",
+  "tables": {
+    "forms": [
+      "id",
+      "title",
+      "slug",
+      "status",
+      "theme",
+      "logo_asset_id",
+      "settings_json",
+      "revision",
+      "published_at",
+      "archived_at",
+      "created",
+      "updated"
+    ],
+    "form_blocks": [
+      "id",
+      "form_id",
+      "position",
+      "type",
+      "title",
+      "description",
+      "required",
+      "image_asset_id",
+      "options_json",
+      "archived_at",
+      "created",
+      "updated"
+    ],
+    "form_responses": [
+      "id",
+      "form_id",
+      "status",
+      "answers_json",
+      "last_block_id",
+      "started_at",
+      "completed_at",
+      "archived_at",
+      "created",
+      "updated"
+    ],
+    "form_assets": [
+      "id",
+      "form_id",
+      "kind",
+      "sha256",
+      "mime_type",
+      "size_bytes",
+      "archived_at",
+      "created",
+      "updated"
+    ],
+    "form_events": [
+      "id",
+      "form_id",
+      "event_type",
+      "actor",
+      "reported_agent",
+      "detail_json",
+      "created"
+    ]
+  },
+  "public": {
+    "collections": [
+      "forms",
+      "form_blocks",
+      "form_responses",
+      "form_assets",
+      "form_events"
+    ]
+  },
+  "timeoutMs": 2000,
+  "maxRows": 500,
+  "maxBytes": 1048576,
+  "tracing": {
+    "enabled": false,
+    "service": "pocketcontext-forms",
+    "delivery": "buffer",
+    "captureSql": true,
+    "maxBytes": 16777216
+  },
+  "search": {
+    "maxIndexBytes": 8388608,
+    "cacheBytes": 67108864,
+    "indexes": {
+      "forms": {
+        "collection": "forms",
+        "columns": [
+          "title",
+          "slug"
+        ],
+        "snippetColumn": "title"
+      },
+      "blocks": {
+        "collection": "form_blocks",
+        "columns": [
+          "title",
+          "description"
+        ],
+        "snippetColumn": "title"
+      },
+      "responses": {
+        "collection": "form_responses",
+        "columns": [
+          "answers_json"
+        ],
+        "snippetColumn": "answers_json"
+      }
+    }
+  }
+}

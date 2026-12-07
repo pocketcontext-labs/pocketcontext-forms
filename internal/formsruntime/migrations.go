@@ -1,0 +1,172 @@
+package formsruntime
+
+import (
+	"errors"
+
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
+)
+
+func init() {
+	core.AppMigrations.Register(migrate1810000300FormsSchema, func(app core.App) error {
+		return errors.New("Forms schema rollback requires a deliberate backup restore.")
+	}, "1810000300_forms_schema.js")
+}
+
+func strPtr(s string) *string { return &s }
+
+func migrate1810000300FormsSchema(app core.App) error {
+	signedIn := "@request.auth.id != '' && @request.auth.collectionName = 'users'"
+
+	// 1. forms
+	if _, err := app.FindCollectionByNameOrId("forms"); err != nil {
+		c := core.NewBaseCollection("forms")
+		c.ListRule = strPtr(signedIn)
+		c.ViewRule = strPtr(signedIn)
+		// Writes go through revision-checked custom routes (/api/forms/write, /api/forms/agent-write).
+		c.CreateRule = nil
+		c.UpdateRule = nil
+		c.DeleteRule = nil
+		c.Fields.Add(
+			&core.TextField{Name: "title", Required: true, Min: 1, Max: 120},
+			&core.TextField{Name: "slug", Required: true, Min: 3, Max: 60},
+			&core.TextField{Name: "status", Required: true, Max: 32},
+			&core.TextField{Name: "theme", Required: true, Max: 32},
+			&core.TextField{Name: "logo_asset_id", Max: 64},
+			&core.TextField{Name: "settings_json", Max: 8192},
+			&core.NumberField{Name: "revision", OnlyInt: true},
+			&core.TextField{Name: "published_at", Max: 64},
+			&core.TextField{Name: "archived_at", Max: 64},
+			&core.AutodateField{Name: "created", OnCreate: true},
+			&core.AutodateField{Name: "updated", OnCreate: true, OnUpdate: true},
+		)
+		c.AddIndex("idx_forms_slug_unique", true, "slug", "")
+		c.AddIndex("idx_forms_status_updated", false, "status, updated", "")
+		if err := app.Save(c); err != nil {
+			return err
+		}
+	}
+
+	// 2. form_blocks
+	if _, err := app.FindCollectionByNameOrId("form_blocks"); err != nil {
+		c := core.NewBaseCollection("form_blocks")
+		c.ListRule = strPtr(signedIn)
+		c.ViewRule = strPtr(signedIn)
+		c.CreateRule = nil
+		c.UpdateRule = nil
+		c.DeleteRule = nil
+		c.Fields.Add(
+			&core.TextField{Name: "form_id", Required: true, Max: 64},
+			&core.NumberField{Name: "position", OnlyInt: true},
+			&core.TextField{Name: "type", Required: true, Max: 32},
+			&core.TextField{Name: "title", Max: 300},
+			&core.TextField{Name: "description", Max: 1000},
+			&core.BoolField{Name: "required"},
+			&core.TextField{Name: "image_asset_id", Max: 64},
+			&core.TextField{Name: "options_json", Max: 32768},
+			&core.TextField{Name: "archived_at", Max: 64},
+			&core.AutodateField{Name: "created", OnCreate: true},
+			&core.AutodateField{Name: "updated", OnCreate: true, OnUpdate: true},
+		)
+		c.AddIndex("idx_form_blocks_form_pos", false, "form_id, position", "")
+		if err := app.Save(c); err != nil {
+			return err
+		}
+	}
+
+	// 3. form_responses
+	if _, err := app.FindCollectionByNameOrId("form_responses"); err != nil {
+		c := core.NewBaseCollection("form_responses")
+		c.ListRule = strPtr(signedIn)
+		c.ViewRule = strPtr(signedIn)
+		c.CreateRule = nil
+		c.UpdateRule = nil
+		c.DeleteRule = nil
+		c.Fields.Add(
+			&core.TextField{Name: "form_id", Required: true, Max: 64},
+			&core.TextField{Name: "token_hash", Required: true, Hidden: true, Max: 128},
+			&core.TextField{Name: "status", Required: true, Max: 32},
+			&core.TextField{Name: "answers_json", Max: 524288},
+			&core.TextField{Name: "last_block_id", Max: 64},
+			&core.TextField{Name: "started_at", Required: true, Max: 64},
+			&core.TextField{Name: "completed_at", Max: 64},
+			&core.TextField{Name: "archived_at", Max: 64},
+			&core.AutodateField{Name: "created", OnCreate: true},
+			&core.AutodateField{Name: "updated", OnCreate: true, OnUpdate: true},
+		)
+		c.AddIndex("idx_form_responses_form_started", false, "form_id, started_at", "")
+		c.AddIndex("idx_form_responses_form_status", false, "form_id, status", "")
+		if err := app.Save(c); err != nil {
+			return err
+		}
+	}
+
+	// 4. form_assets
+	if _, err := app.FindCollectionByNameOrId("form_assets"); err != nil {
+		c := core.NewBaseCollection("form_assets")
+		c.ListRule = strPtr(signedIn)
+		c.ViewRule = strPtr(signedIn)
+		c.CreateRule = nil
+		c.UpdateRule = nil
+		c.DeleteRule = nil
+		c.Fields.Add(
+			&core.TextField{Name: "form_id", Required: true, Max: 64},
+			&core.TextField{Name: "kind", Required: true, Max: 32},
+			&core.TextField{Name: "sha256", Required: true, Max: 64},
+			&core.TextField{Name: "storage_key", Required: true, Hidden: true, Max: 256},
+			&core.TextField{Name: "mime_type", Required: true, Max: 64},
+			&core.NumberField{Name: "size_bytes", OnlyInt: true},
+			&core.TextField{Name: "archived_at", Max: 64},
+			&core.AutodateField{Name: "created", OnCreate: true},
+			&core.AutodateField{Name: "updated", OnCreate: true, OnUpdate: true},
+		)
+		c.AddIndex("idx_form_assets_form", false, "form_id", "")
+		c.AddIndex("idx_form_assets_sha256", false, "sha256", "")
+		if err := app.Save(c); err != nil {
+			return err
+		}
+	}
+
+	// 5. form_events (append-only audit log)
+	if _, err := app.FindCollectionByNameOrId("form_events"); err != nil {
+		c := core.NewBaseCollection("form_events")
+		c.ListRule = strPtr(signedIn)
+		c.ViewRule = strPtr(signedIn)
+		c.CreateRule = nil
+		c.UpdateRule = nil
+		c.DeleteRule = nil
+		c.Fields.Add(
+			&core.TextField{Name: "form_id", Max: 64},
+			&core.TextField{Name: "event_type", Required: true, Max: 64},
+			&core.TextField{Name: "actor", Required: true, Max: 32},
+			&core.TextField{Name: "reported_agent", Max: 120},
+			&core.TextField{Name: "detail_json", Max: 16384},
+			&core.AutodateField{Name: "created", OnCreate: true},
+		)
+		c.AddIndex("idx_form_events_form_created", false, "form_id, created", "")
+		if err := app.Save(c); err != nil {
+			return err
+		}
+	}
+
+	// 6. form_idempotency (internal, not exposed via SQL)
+	if _, err := app.FindCollectionByNameOrId("form_idempotency"); err != nil {
+		c := core.NewBaseCollection("form_idempotency")
+		c.ListRule = nil
+		c.ViewRule = nil
+		c.CreateRule = nil
+		c.UpdateRule = nil
+		c.DeleteRule = nil
+		c.Fields.Add(
+			&core.TextField{Name: "key", Required: true, Max: 160},
+			&core.TextField{Name: "op", Required: true, Max: 64},
+			&core.TextField{Name: "response_json", Max: 65536},
+			&core.AutodateField{Name: "created", OnCreate: true},
+		)
+		c.AddIndex("idx_form_idempotency_key", true, "key", "")
+		if err := app.Save(c); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}

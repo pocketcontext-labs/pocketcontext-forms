@@ -1,0 +1,157 @@
+import { ArrowUpRight, FileText, Plus } from "lucide-react";
+import type { DashboardSummary, FormRecord } from "../forms/types";
+import { Button } from "../components/ui/primitives";
+
+export function HomeView({
+  summary,
+  forms,
+  creating,
+  onCreate,
+  onOpen,
+}: {
+  summary: DashboardSummary;
+  forms: FormRecord[];
+  creating: boolean;
+  onCreate: () => void;
+  onOpen: (formId: string) => void;
+}) {
+  return (
+    <div className="max-w-5xl mx-auto space-y-6">
+      <div className="flex items-center justify-between gap-4 flex-wrap">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">Forms</h1>
+          <p className="text-sm text-[var(--pc-text-muted)] mt-0.5">
+            Create conversational forms, publish links, and inspect responses.
+          </p>
+        </div>
+        <Button variant="primary" disabled={creating} onClick={onCreate}>
+          <Plus size={16} />
+          New form
+        </Button>
+      </div>
+
+      {/* 3 summary stat cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="pc-card p-5">
+          <div className="text-xs font-medium uppercase tracking-wider text-[var(--pc-text-muted)]">
+            Forms
+          </div>
+          <div className="text-3xl font-semibold mt-1.5 tabular-nums">
+            {summary.forms_count}
+          </div>
+          <div className="text-xs text-[var(--pc-text-muted)] mt-1">
+            {summary.published_count} published
+          </div>
+        </div>
+
+        <div className="pc-card p-5">
+          <div className="text-xs font-medium uppercase tracking-wider text-[var(--pc-text-muted)]">
+            Responses
+          </div>
+          <div className="text-3xl font-semibold mt-1.5 tabular-nums">
+            {summary.completed_count}
+          </div>
+          <div className="text-xs text-[var(--pc-text-muted)] mt-1">
+            {summary.unfinished_count} unfinished
+          </div>
+        </div>
+
+        <div className="pc-card p-5">
+          <div className="text-xs font-medium uppercase tracking-wider text-[var(--pc-text-muted)]">
+            Completion
+          </div>
+          <div className="text-3xl font-semibold mt-1.5 tabular-nums">
+            {summary.completion_rate}%
+          </div>
+          <div className="text-xs text-[var(--pc-text-muted)] mt-1">
+            across {summary.started_count} started
+          </div>
+        </div>
+      </div>
+
+      {forms.length === 0 ? (
+        <div className="pc-card p-12 text-center space-y-3">
+          <div className="mx-auto w-11 h-11 rounded-xl bg-[var(--pc-accent-soft)] text-[var(--pc-accent)] grid place-items-center">
+            <FileText size={22} />
+          </div>
+          <h2 className="text-lg font-semibold">Create your first form</h2>
+          <p className="text-sm text-[var(--pc-text-muted)] max-w-md mx-auto">
+            Start with a clean conversational template, pick a theme, and share a
+            direct link or embed it anywhere.
+          </p>
+          <div className="pt-2">
+            <Button variant="primary" disabled={creating} onClick={onCreate}>
+              <Plus size={16} />
+              New form
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <div className="pc-card overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-sm">
+              <thead>
+                <tr className="border-b border-[var(--pc-border)] text-xs uppercase tracking-wider text-[var(--pc-text-muted)] bg-[var(--pc-surface-subtle)]">
+                  <th className="py-3 px-4 font-medium">Title</th>
+                  <th className="py-3 px-4 font-medium">Status</th>
+                  <th className="py-3 px-4 font-medium text-right">Responses</th>
+                  <th className="py-3 px-4 font-medium text-right">Completion</th>
+                  <th className="py-3 px-4 font-medium">Updated</th>
+                  <th className="py-3 px-4 font-medium text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {forms.map((f) => (
+                  <tr
+                    key={f.id}
+                    className="border-b last:border-b-0 border-[var(--pc-border)] hover:bg-[var(--pc-surface-subtle)]/60 transition-colors"
+                  >
+                    <td className="py-3 px-4">
+                      <button
+                        type="button"
+                        onClick={() => onOpen(f.id)}
+                        className="font-medium text-[var(--pc-text)] hover:text-[var(--pc-accent)] text-left bg-transparent border-0 p-0 cursor-pointer"
+                      >
+                        {f.title}
+                      </button>
+                      <div className="text-xs text-[var(--pc-text-muted)] font-mono">
+                        /f/{f.slug}
+                      </div>
+                    </td>
+                    <td className="py-3 px-4">
+                      <span className={`pc-chip pc-chip--${f.status}`}>
+                        {f.status === "published" ? "Published" : f.status === "archived" ? "Archived" : "Draft"}
+                      </span>
+                    </td>
+                    <td className="py-3 px-4 text-right tabular-nums">
+                      {f.completed_count ?? 0}
+                    </td>
+                    <td className="py-3 px-4 text-right tabular-nums">
+                      {f.completion_rate ?? 0}%
+                    </td>
+                    <td className="py-3 px-4 text-xs text-[var(--pc-text-muted)] whitespace-nowrap">
+                      {formatShortDate(f.updated)}
+                    </td>
+                    <td className="py-3 px-4 text-right">
+                      <Button size="sm" variant="secondary" onClick={() => onOpen(f.id)}>
+                        Open
+                        <ArrowUpRight size={14} />
+                      </Button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function formatShortDate(iso: string): string {
+  if (!iso) return "—";
+  const d = new Date(iso.replace(" ", "T"));
+  if (Number.isNaN(d.getTime())) return iso.slice(0, 10);
+  return d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+}

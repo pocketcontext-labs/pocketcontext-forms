@@ -1,0 +1,401 @@
+package formsruntime
+
+import (
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/hex"
+	"encoding/json"
+	"io/fs"
+	"net"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+
+	"ganigeorgiev.com/pocketbase/dbx"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	"golang.org/x/time/rate"
+)
+
+const (
+	publicStartBodyCap   = 2 << 10  // 2 KiB
+	publicAnswerBodyCap  = 32 << 10 // 32 KiB
+	publicMaxInFlight    = 8
+	publicLimiterMaxKeys = 2048
+)
+
+type limiterEntry struct {
+	lim      *rate.Limiter
+	lastSeen time.Time
+}
+
+type keyedLimiter struct {
+	mu      sync.Mutex
+	entries map[string]*limiterEntry
+	r       rate.Limit
+	burst   int
+}
+
+func newKeyedLimiter(r rate.Limit, burst int) *keyedLimiter {
+	return &keyedLimiter{
+		entries: make(map[string]*limiterEntry),
+		r:       r,
+		burst:   burst,
+	}
+}
+
+func (k *keyedLimiter) allow(key string) bool {
+	now := time.Now()
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if len(k.entries) >= publicLimiterMaxKeys {
+		cutoff := now.Add(-10 * time.Minute)
+		for existingKey, e := range k.entries {
+			if e.lastSeen.Before(cutoff) {
+				delete(k.entries, existingKey)
+			}
+		}
+		if len(k.entries) >= publicLimiterMaxKeys {
+			clear(k.entries)
+		}
+	}
+	entry := k.entries[key]
+	if entry == nil {
+		entry = &limiterEntry{lim: rate.NewLimiter(k.r, k.burst)}
+		k.entries[key] = entry
+	}
+	entry.lastSeen = now
+	return entry.lim.Allow()
+}
+
+type publicGuard struct {
+	ipRead     *keyedLimiter
+	ipWrite    *keyedLimiter
+	slugWrite  *keyedLimiter
+	badSlug    *rate.Limiter
+	writeSem   chan struct{}
+}
+
+func newPublicGuard() *publicGuard {
+	return &publicGuard{
+		ipRead:    newKeyedLimiter(rate.Limit(5), 60),
+		ipWrite:   newKeyedLimiter(rate.Limit(2), 30),
+		slugWrite: newKeyedLimiter(rate.Limit(10), 100),
+		badSlug:   rate.NewLimiter(rate.Limit(2), 40),
+		writeSem:  make(chan struct{}, publicMaxInFlight),
+	}
+}
+
+func clientIP(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
+}
+
+func hashToken(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
+}
+
+func setPublicPageHeaders(w http.ResponseWriter, allowEmbed bool) {
+	h := w.Header()
+	h.Set("Cache-Control", "no-store")
+	h.Set("Referrer-Policy", "no-referrer")
+	h.Set("X-Robots-Tag", "noindex, nofollow, noarchive")
+	h.Set("X-Content-Type-Options", "nosniff")
+	frameAncestors := "'self'"
+	if allowEmbed {
+		frameAncestors = "*"
+	} else {
+		h.Set("X-Frame-Options", "SAMEORIGIN")
+	}
+	csp := "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors " + frameAncestors
+	h.Set("Content-Security-Policy", csp)
+}
+
+func setPublicJSONHeaders(w http.ResponseWriter) {
+	h := w.Header()
+	h.Set("Cache-Control", "no-store")
+	h.Set("Referrer-Policy", "no-referrer")
+	h.Set("X-Robots-Tag", "noindex, nofollow, noarchive")
+	h.Set("X-Content-Type-Options", "nosniff")
+}
+
+func registerPublicRoutes(e *core.ServeEvent, uiFS fs.FS) {
+	guard := newPublicGuard()
+
+	// Public respondent page: /f/{slug}
+	servePublicPage := func(re *core.RequestEvent) error {
+		slug := strings.TrimSpace(re.Request.PathValue("slug"))
+		if !guard.ipRead.allow(clientIP(re.Request)) {
+			setPublicJSONHeaders(re.Response)
+			return re.Error(http.StatusTooManyRequests, "Too many requests. Please slow down.", nil)
+		}
+		allowEmbed := false
+		status := http.StatusOK
+		if ValidateSlug(slug) != nil {
+			if !guard.badSlug.Allow() {
+				return re.Error(http.StatusTooManyRequests, "Too many requests.", nil)
+			}
+			status = http.StatusNotFound
+		} else if form, err := findPublishedFormBySlug(re.App, slug); err != nil {
+			if !guard.badSlug.Allow() {
+				return re.Error(http.StatusTooManyRequests, "Too many requests.", nil)
+			}
+			status = http.StatusNotFound
+		} else {
+			allowEmbed = ParseFormSettings(form.GetString("settings_json")).AllowEmbed
+		}
+		setPublicPageHeaders(re.Response, allowEmbed)
+		data, err := fs.ReadFile(uiFS, "public.html")
+		if err != nil {
+			re.Response.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			re.Response.WriteHeader(status)
+			if re.Request.Method != http.MethodHead {
+				_, _ = re.Response.Write([]byte("This form is not open.\n"))
+			}
+			return nil
+		}
+		re.Response.Header().Set("Content-Type", "text/html; charset=utf-8")
+		re.Response.WriteHeader(status)
+		if re.Request.Method != http.MethodHead {
+			_, _ = re.Response.Write(data)
+		}
+		return nil
+	}
+	e.Router.GET("/f/{slug}", servePublicPage)
+	e.Router.HEAD("/f/{slug}", servePublicPage)
+
+	// Public form definition JSON: GET /api/forms/public/{slug}
+	e.Router.GET("/api/forms/public/{slug}", func(re *core.RequestEvent) error {
+		setPublicJSONHeaders(re.Response)
+		if !guard.ipRead.allow(clientIP(re.Request)) {
+			return re.Error(http.StatusTooManyRequests, "Too many requests.", nil)
+		}
+		slug := strings.TrimSpace(re.Request.PathValue("slug"))
+		if ValidateSlug(slug) != nil {
+			if !guard.badSlug.Allow() {
+				return re.Error(http.StatusTooManyRequests, "Too many requests.", nil)
+			}
+			return re.NotFoundError("This form is not open.", nil)
+		}
+		form, err := findPublishedFormBySlug(re.App, slug)
+		if err != nil {
+			if !guard.badSlug.Allow() {
+				return re.Error(http.StatusTooManyRequests, "Too many requests.", nil)
+			}
+			return re.NotFoundError("This form is not open.", nil)
+		}
+		blocks, err := findActiveBlocks(re.App, form.Id)
+		if err != nil {
+			return re.InternalServerError("Could not load form.", err)
+		}
+		blockList := make([]map[string]any, 0, len(blocks))
+		for _, b := range blocks {
+			blockList = append(blockList, blockToMap(b, slug))
+		}
+		logoURL := ""
+		if aid := form.GetString("logo_asset_id"); aid != "" {
+			logoURL = "/f/" + slug + "/assets/" + aid
+		}
+		settings := ParseFormSettings(form.GetString("settings_json"))
+		return re.JSON(http.StatusOK, map[string]any{
+			"form": map[string]any{
+				"id":       form.Id,
+				"title":    form.GetString("title"),
+				"slug":     slug,
+				"theme":    form.GetString("theme"),
+				"logo_url": logoURL,
+				"settings": map[string]any{
+					"showProgress": settings.ShowProgress,
+				},
+			},
+			"blocks": blockList,
+		})
+	})
+
+	// Public start response: POST /api/forms/public/{slug}/start
+	e.Router.POST("/api/forms/public/{slug}/start", func(re *core.RequestEvent) error {
+		setPublicJSONHeaders(re.Response)
+		ip := clientIP(re.Request)
+		if !guard.ipWrite.allow(ip) {
+			return re.Error(http.StatusTooManyRequests, "Too many submissions. Please retry shortly.", nil)
+		}
+		slug := strings.TrimSpace(re.Request.PathValue("slug"))
+		if ValidateSlug(slug) != nil {
+			if !guard.badSlug.Allow() {
+				return re.Error(http.StatusTooManyRequests, "Too many requests.", nil)
+			}
+			return re.NotFoundError("This form is not open.", nil)
+		}
+		if !guard.slugWrite.allow(slug) {
+			return re.Error(http.StatusTooManyRequests, "This form is busy. Please retry shortly.", nil)
+		}
+		select {
+		case guard.writeSem <- struct{}{}:
+			defer func() { <-guard.writeSem }()
+		default:
+			re.Response.Header().Set("Retry-After", "3")
+			return re.Error(http.StatusServiceUnavailable, "Server busy. Please retry shortly.", nil)
+		}
+
+		re.Request.Body = http.MaxBytesReader(re.Response, re.Request.Body, publicStartBodyCap)
+		var body struct {
+			Honeypot string `json:"_hp"`
+		}
+		if re.Request.ContentLength > 0 {
+			_ = json.NewDecoder(re.Request.Body).Decode(&body)
+		}
+		form, err := findPublishedFormBySlug(re.App, slug)
+		if err != nil {
+			if !guard.badSlug.Allow() {
+				return re.Error(http.StatusTooManyRequests, "Too many requests.", nil)
+			}
+			return re.NotFoundError("This form is not open.", nil)
+		}
+		// Silent honeypot sink: bots filling hidden _hp get a plausible dummy token without DB writes.
+		if strings.TrimSpace(body.Honeypot) != "" {
+			return re.JSON(http.StatusOK, map[string]any{
+				"response_id": "hp" + randomHex(6),
+				"token":       randomHex(32),
+			})
+		}
+		col, err := re.App.FindCollectionByNameOrId("form_responses")
+		if err != nil {
+			return re.InternalServerError("Responses unavailable.", err)
+		}
+		rawToken := randomHex(32)
+		rec := core.NewRecord(col)
+		rec.Set("form_id", form.Id)
+		rec.Set("token_hash", hashToken(rawToken))
+		rec.Set("status", "started")
+		rec.Set("answers_json", "{}")
+		rec.Set("started_at", nowUTC())
+		if err := re.App.Save(rec); err != nil {
+			return re.InternalServerError("Could not start response.", err)
+		}
+		return re.JSON(http.StatusOK, map[string]any{
+			"response_id": rec.Id,
+			"token":       rawToken,
+		})
+	})
+
+	// Public incremental answer save: POST /api/forms/public/{slug}/answer
+	e.Router.POST("/api/forms/public/{slug}/answer", func(re *core.RequestEvent) error {
+		setPublicJSONHeaders(re.Response)
+		ip := clientIP(re.Request)
+		if !guard.ipWrite.allow(ip) {
+			return re.Error(http.StatusTooManyRequests, "Too many submissions. Please retry shortly.", nil)
+		}
+		slug := strings.TrimSpace(re.Request.PathValue("slug"))
+		if ValidateSlug(slug) != nil {
+			if !guard.badSlug.Allow() {
+				return re.Error(http.StatusTooManyRequests, "Too many requests.", nil)
+			}
+			return re.NotFoundError("This form is not open.", nil)
+		}
+		if !guard.slugWrite.allow(slug) {
+			return re.Error(http.StatusTooManyRequests, "This form is busy. Please retry shortly.", nil)
+		}
+		token := strings.TrimSpace(re.Request.Header.Get("X-Forms-Response-Token"))
+		if len(token) < 32 || len(token) > 128 {
+			return re.UnauthorizedError("Missing or invalid response token.", nil)
+		}
+
+		select {
+		case guard.writeSem <- struct{}{}:
+			defer func() { <-guard.writeSem }()
+		default:
+			re.Response.Header().Set("Retry-After", "3")
+			return re.Error(http.StatusServiceUnavailable, "Server busy. Please retry shortly.", nil)
+		}
+
+		re.Request.Body = http.MaxBytesReader(re.Response, re.Request.Body, publicAnswerBodyCap)
+		var body struct {
+			ResponseID string `json:"response_id"`
+			BlockID    string `json:"block_id"`
+			Value      any    `json:"value"`
+			Complete   bool   `json:"complete"`
+			Honeypot   string `json:"_hp"`
+		}
+		if err := json.NewDecoder(re.Request.Body).Decode(&body); err != nil {
+			return re.BadRequestError("Invalid JSON body.", err)
+		}
+		if strings.TrimSpace(body.Honeypot) != "" || strings.HasPrefix(body.ResponseID, "hp") {
+			return re.JSON(http.StatusOK, map[string]any{"ok": true, "status": "completed"})
+		}
+		if strings.TrimSpace(body.ResponseID) == "" {
+			return re.BadRequestError("response_id is required.", nil)
+		}
+
+		form, err := findPublishedFormBySlug(re.App, slug)
+		if err != nil {
+			return re.NotFoundError("This form is not open.", nil)
+		}
+		resp, err := re.App.FindFirstRecordByFilter(
+			"form_responses",
+			"id = {:id} && form_id = {:fid} && archived_at = ''",
+			dbx.Params{"id": strings.TrimSpace(body.ResponseID), "fid": form.Id},
+		)
+		if err != nil {
+			return re.NotFoundError("Response not found.", nil)
+		}
+		expectedHash := resp.GetString("token_hash")
+		actualHash := hashToken(token)
+		if len(expectedHash) != len(actualHash) || subtle.ConstantTimeCompare([]byte(expectedHash), []byte(actualHash)) != 1 {
+			return re.UnauthorizedError("Invalid response token.", nil)
+		}
+		if resp.GetString("status") == "completed" {
+			return re.Error(http.StatusConflict, "This response is already completed.", nil)
+		}
+
+		answers := map[string]any{}
+		if raw := resp.GetString("answers_json"); raw != "" {
+			_ = json.Unmarshal([]byte(raw), &answers)
+		}
+		if bid := strings.TrimSpace(body.BlockID); bid != "" {
+			block, err := re.App.FindFirstRecordByFilter(
+				"form_blocks",
+				"id = {:id} && form_id = {:fid} && archived_at = ''",
+				dbx.Params{"id": bid, "fid": form.Id},
+			)
+			if err != nil {
+				return re.BadRequestError("Block does not belong to this form.", nil)
+			}
+			cleaned, err := ValidateAnswer(
+				block.GetString("type"),
+				block.GetBool("required"),
+				ParseBlockOptions(block.GetString("options_json")),
+				body.Value,
+			)
+			if err != nil {
+				return re.BadRequestError(err.Error(), nil)
+			}
+			if cleaned == nil {
+				delete(answers, block.Id)
+			} else {
+				answers[block.Id] = cleaned
+			}
+			resp.Set("last_block_id", block.Id)
+		}
+
+		encoded, err := json.Marshal(answers)
+		if err != nil || len(encoded) > 256*1024 {
+			return re.BadRequestError("Response data exceeds size limit.", nil)
+		}
+		resp.Set("answers_json", string(encoded))
+		if body.Complete {
+			resp.Set("status", "completed")
+			resp.Set("completed_at", nowUTC())
+		}
+		if err := re.App.Save(resp); err != nil {
+			return re.InternalServerError("Could not save answer.", err)
+		}
+		return re.JSON(http.StatusOK, map[string]any{
+			"ok":     true,
+			"status": resp.GetString("status"),
+		})
+	})
+}

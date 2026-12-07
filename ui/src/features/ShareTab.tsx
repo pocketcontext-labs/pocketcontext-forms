@@ -1,0 +1,120 @@
+import { Check, Copy, ExternalLink, Globe } from "lucide-react";
+import { useState } from "react";
+import { Button, toast } from "../components/ui/primitives";
+import type { FormRecord } from "../forms/types";
+
+export function ShareTab({
+  form,
+  onPublish,
+}: {
+  form: FormRecord;
+  onPublish: () => Promise<void>;
+}) {
+  const [copiedLink, setCopiedLink] = useState(false);
+  const [copiedEmbed, setCopiedEmbed] = useState(false);
+  const publicUrl = `${window.location.origin}/f/${form.slug}`;
+  const embedCode = `<iframe src="${publicUrl}" title="${form.title.replace(/"/g, "&quot;")}" style="width:100%;height:640px;border:0;border-radius:14px" loading="lazy"></iframe>`;
+
+  const copyText = async (text: string, which: "link" | "embed") => {
+    try {
+      await navigator.clipboard.writeText(text);
+      if (which === "link") {
+        setCopiedLink(true);
+        setTimeout(() => setCopiedLink(false), 1800);
+      } else {
+        setCopiedEmbed(true);
+        setTimeout(() => setCopiedEmbed(false), 1800);
+      }
+      toast({ title: which === "link" ? "Link copied" : "Embed code copied" });
+    } catch {
+      toast({ title: "Copy failed", description: "Select and copy the text manually." });
+    }
+  };
+
+  return (
+    <div className="max-w-2xl space-y-5">
+      {form.status !== "published" && (
+        <div className="pc-card p-5 flex items-center justify-between gap-4 bg-[var(--pc-accent-soft)] border-[var(--pc-accent)]/30">
+          <div className="flex items-start gap-3">
+            <Globe size={18} className="text-[var(--pc-accent)] mt-0.5 shrink-0" />
+            <div>
+              <div className="text-sm font-semibold">This form is currently a draft</div>
+              <div className="text-xs text-[var(--pc-text-muted)] mt-0.5">
+                Publish it so respondents can open and submit answers at the link below.
+              </div>
+            </div>
+          </div>
+          <Button variant="primary" size="sm" onClick={() => onPublish()}>
+            Publish now
+          </Button>
+        </div>
+      )}
+
+      <section className="pc-card p-6 space-y-3">
+        <h2 className="text-base font-semibold">Direct link</h2>
+        <p className="text-xs text-[var(--pc-text-muted)]">
+          Share this URL directly with respondents.
+        </p>
+        <div className="flex items-center gap-2">
+          <input
+            readOnly
+            value={publicUrl}
+            aria-label="Direct form URL"
+            className="pc-input font-mono text-sm"
+            onFocus={(e) => e.target.select()}
+          />
+          <Button
+            variant="secondary"
+            onClick={() => void copyText(publicUrl, "link")}
+          >
+            {copiedLink ? <Check size={15} /> : <Copy size={15} />}
+            {copiedLink ? "Copied" : "Copy"}
+          </Button>
+          {form.status === "published" && (
+            <a
+              href={publicUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="pc-btn pc-btn--primary"
+            >
+              Open
+              <ExternalLink size={14} />
+            </a>
+          )}
+        </div>
+      </section>
+
+      <section className="pc-card p-6 space-y-3">
+        <div className="flex items-center justify-between">
+          <h2 className="text-base font-semibold">Embed in a web page</h2>
+          {!form.settings.allowEmbed && (
+            <span className="pc-chip pc-chip--draft">Embedding disabled in Settings</span>
+          )}
+        </div>
+        <p className="text-xs text-[var(--pc-text-muted)]">
+          Paste this snippet into your website HTML. Submissions stay same-origin inside
+          the frame with strict CSP isolation.
+        </p>
+        <textarea
+          readOnly
+          rows={3}
+          value={embedCode}
+          aria-label="Iframe embed snippet"
+          className="pc-textarea font-mono text-xs"
+          onFocus={(e) => e.target.select()}
+        />
+        <div>
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={!form.settings.allowEmbed}
+            onClick={() => void copyText(embedCode, "embed")}
+          >
+            {copiedEmbed ? <Check size={14} /> : <Copy size={14} />}
+            {copiedEmbed ? "Copied snippet" : "Copy embed snippet"}
+          </Button>
+        </div>
+      </section>
+    </div>
+  );
+}

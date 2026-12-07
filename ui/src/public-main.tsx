@@ -1,0 +1,238 @@
+/**
+ * Dedicated isolated entry point for public forms (/f/{slug}).
+ * Compiles ZERO admin routes, ZERO PocketBase auth SDK, and ZERO createAgent bridge.
+ */
+import "./public-themes.css";
+import { StrictMode, useEffect, useMemo, useRef, useState } from "react";
+import { createRoot } from "react-dom/client";
+import { ScreenView } from "./forms/ScreenView";
+import type { AnswerValue, BlockRecord, ThemeId } from "./forms/types";
+import { isQuestionBlock, validateAnswerClient } from "./forms/types";
+
+interface PublicFormPayload {
+  form: {
+    id: string;
+    title: string;
+    slug: string;
+    theme: ThemeId;
+    logo_url: string;
+    settings: { showProgress: boolean };
+  };
+  blocks: BlockRecord[];
+}
+
+function slugFromPath(): string {
+  const m = window.location.pathname.match(/^\/f\/([a-z0-9]+(?:-[a-z0-9]+)*)$/);
+  return m ? m[1] : "";
+}
+
+function PublicFormApp() {
+  const slug = useMemo(() => slugFromPath(), []);
+  const [data, setData] = useState<PublicFormPayload | null | undefined>(undefined);
+  const [index, setIndex] = useState(0);
+  const [answers, setAnswers] = useState<Record<string, AnswerValue>>({});
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [response, setResponse] = useState<{ id: string; token: string } | null>(null);
+  const honeypotRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!slug) {
+      setData(null);
+      return;
+    }
+    let cancelled = false;
+    fetch(`/api/forms/public/${encodeURIComponent(slug)}`, {
+      headers: { Accept: "application/json" },
+    })
+      .then(async (res) => {
+        if (!res.ok) return null;
+        return (await res.json()) as PublicFormPayload;
+      })
+      .then((payload) => {
+        if (!cancelled) {
+          setData(payload);
+          if (payload?.form.title) {
+            document.title = payload.form.title;
+          }
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setData(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [slug]);
+
+  if (data === undefined) {
+    return (
+      <div className="pcf-runner" data-theme="paper">
+        <main className="pcf-main">
+          <div className="pcf-layout">
+            <p className="pcf-desc">Loading form…</p>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
+  if (data === null) {
+    return (
+      <div className="pcf-runner" data-theme="paper">
+        <main className="pcf-main">
+          <div className="pcf-layout">
+            <h1 className="pcf-title">This form isn’t open</h1>
+            <p className="pcf-desc">
+              It may have been closed, unpublished, or the link may be incorrect.
+            </p>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
+  const { form, blocks } = data;
+  const block = blocks[index];
+  const questions = blocks.filter((b) => isQuestionBlock(b.type));
+  const answeredCount = questions.filter((q) => {
+    const v = answers[q.id];
+    return v !== undefined && v !== null && v !== "" && !(Array.isArray(v) && v.length === 0);
+  }).length;
+  const progress = questions.length
+    ? Math.round((answeredCount / questions.length) * 100)
+    : 0;
+  const questionNumber =
+    block && isQuestionBlock(block.type)
+      ? questions.findIndex((q) => q.id === block.id) + 1
+      : undefined;
+  const isLastQuestion =
+    block !== undefined &&
+    blocks.slice(index + 1).every((b) => !isQuestionBlock(b.type));
+
+  async function ensureStarted(): Promise<{ id: string; token: string }> {
+    if (response) return response;
+    const hp = honeypotRef.current?.value || "";
+    const res = await fetch(`/api/forms/public/${encodeURIComponent(form.slug)}/start`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ _hp: hp }),
+    });
+    if (!res.ok) {
+      const msg = await res.json().catch(() => ({}));
+      throw new Error(msg.message || "Could not start response.");
+    }
+    const created = (await res.json()) as { response_id: string; token: string };
+    const next = { id: created.response_id, token: created.token };
+    setResponse(next);
+    return next;
+  }
+
+  async function handleNext() {
+    if (!block || busy) return;
+    const val = answers[block.id];
+    const problem = validateAnswerClient(block, val);
+    if (problem) {
+      setError(problem);
+      return;
+    }
+    setError(null);
+    setBusy(true);
+    try {
+      const nextIndex = index + 1;
+      const completes = blocks.slice(nextIndex).every((b) => !isQuestionBlock(b.type));
+      const r = await ensureStarted();
+      const hp = honeypotRef.current?.value || "";
+      if (isQuestionBlock(block.type) || completes) {
+        const res = await fetch(
+          `/api/forms/public/${encodeURIComponent(form.slug)}/answer`,
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "X-Forms-Response-Token": r.token,
+            },
+            body: JSON.stringify({
+              response_id: r.id,
+              block_id: isQuestionBlock(block.type) ? block.id : "",
+              value: isQuestionBlock(block.type) ? (val ?? null) : null,
+              complete: completes,
+              _hp: hp,
+            }),
+          },
+        );
+        if (!res.ok) {
+          const msg = await res.json().catch(() => ({}));
+          throw new Error(msg.message || "Could not save your answer.");
+        }
+      }
+      setIndex(nextIndex);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not save your answer.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!block) {
+    return (
+      <div className="pcf-runner" data-theme={form.theme}>
+        <main className="pcf-main">
+          <div className="pcf-layout">
+            <h1 className="pcf-title">Thank you!</h1>
+            <p className="pcf-desc">Your response has been recorded.</p>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
+  return (
+    <>
+      <input
+        ref={honeypotRef}
+        type="text"
+        name="website_url"
+        tabIndex={-1}
+        autoComplete="off"
+        aria-hidden="true"
+        className="pcf-honeypot"
+      />
+      <ScreenView
+        block={block}
+        theme={form.theme}
+        logoUrl={form.logo_url}
+        showProgress={form.settings.showProgress !== false}
+        progress={progress}
+        questionNumber={questionNumber}
+        totalQuestions={questions.length}
+        value={answers[block.id]}
+        onChange={(v) => {
+          setError(null);
+          setAnswers((prev) => ({ ...prev, [block.id]: v }));
+        }}
+        onNext={handleNext}
+        onBack={
+          index > 0 && block.type !== "end"
+            ? () => {
+                setError(null);
+                setIndex((i) => Math.max(0, i - 1));
+              }
+            : undefined
+        }
+        error={error}
+        isLastQuestion={isLastQuestion}
+        busy={busy}
+      />
+    </>
+  );
+}
+
+const el = document.getElementById("public-root");
+if (el) {
+  createRoot(el).render(
+    <StrictMode>
+      <PublicFormApp />
+    </StrictMode>,
+  );
+}

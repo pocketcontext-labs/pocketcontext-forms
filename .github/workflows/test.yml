@@ -1,0 +1,75 @@
+name: Test
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm, macos-15, windows-2025]
+    runs-on: ${{ matrix.runner }}
+    env:
+      PY: ${{ matrix.runner == 'windows-2025' && 'python' || 'python3' }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+      - name: Build and test the reader
+        working-directory: ui
+        run: |
+          npm install --global pnpm@10.33.2
+          pnpm install --frozen-lockfile
+          pnpm typecheck
+          pnpm test
+          pnpm build
+      - name: Shared library pin and build tags
+        run: |
+          ! grep -q '^replace' go.mod
+          test -z "$(go env GOWORK | grep -v '^off$')"
+          grep -Eq '^[[:space:]]*github.com/pocketcontext-labs/pocketcontext-core v[0-9]+\.[0-9]+\.[0-9]+$' go.mod
+          go mod download github.com/pocketcontext-labs/pocketcontext-core
+          diff build-tags.txt "$(go list -m -f '{{.Dir}}' github.com/pocketcontext-labs/pocketcontext-core)/build-tags.txt"
+      - name: Development launcher tests
+        run: node --test tests/dev_launcher.test.mjs
+      # Windows runners provide MinGW-w64 gcc for CGO. The vendored server's
+      # upstream tests assume POSIX permissions, so Windows runs the application's own.
+      - name: Unit tests
+        run: |
+          packages=./...
+          if [ "$RUNNER_OS" = Windows ]; then packages="./internal/appconfig ./internal/client"; fi
+          CGO_ENABLED=1 go test -tags "$(cat build-tags.txt)" $packages
+      - name: Build the binary
+        run: |
+          exe=pocketcontext-forms
+          if [ "$RUNNER_OS" = Windows ]; then exe=pocketcontext-forms.exe; fi
+          CGO_ENABLED=1 go build -trimpath -tags "$(cat build-tags.txt)" -o "bin/$exe" ./cmd/pocketcontext-forms
+          echo "EXE=bin/$exe" >> "$GITHUB_ENV"
+      - name: Development reader browser regression
+        if: matrix.runner == 'ubuntu-24.04'
+        run: |
+          pnpm --dir ui exec playwright install --with-deps chromium
+          node tests/ui_dev_browser.mjs --binary "$EXE"
+          node tests/reader_ui_browser.mjs --binary "$EXE"
+      - name: Name check of the repository and binary
+        run: $PY tests/name_check.py --binary "$EXE"
+      # Inverted in the template (template.json); in a derived product it fails
+      # on any template identity left in the repository or the binary.
+      - name: Identity check of the repository and binary
+        run: $PY tests/identity_check.py --binary "$EXE"
+      - name: Frozen anonymous route table
+        run: $PY tests/public_routes.py --binary "$EXE"
+      - name: End-to-end test with synthetic forms
+        run: |
+          $PY tests/e2e.py --binary "$EXE"
