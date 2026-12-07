@@ -261,6 +261,7 @@ func respond(w http.ResponseWriter, code int, value any) {
 
 // Run binds both interfaces before inspecting local storage or starting a child.
 func Run(parent context.Context) error {
+	applySupervisorMemoryLimit(memoryBudgetForVM(readMemTotalBytes()))
 	s, err := fromEnvironment()
 	if err != nil {
 		return err

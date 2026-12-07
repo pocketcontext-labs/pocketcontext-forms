@@ -153,7 +153,8 @@ func unpackLitestream(p string) error {
 func (r *replica) command(ctx context.Context, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, r.bin, args...)
 	configureChild(cmd)
-	cmd.Env = append(os.Environ(), "AWS_EC2_METADATA_DISABLED=true", "AWS_SHARED_CREDENTIALS_FILE="+os.DevNull, "AWS_CONFIG_FILE="+os.DevNull)
+	env := append(os.Environ(), "AWS_EC2_METADATA_DISABLED=true", "AWS_SHARED_CREDENTIALS_FILE="+os.DevNull, "AWS_CONFIG_FILE="+os.DevNull)
+	cmd.Env = withMemoryLimit(env, memoryBudgetForVM(readMemTotalBytes()).Litestream)
 	return cmd
 }
 

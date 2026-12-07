@@ -301,6 +301,7 @@ func (s *service) runBackend(ctx context.Context, mode, record string) error {
 	defer stop()
 	cmd := exec.CommandContext(childCtx, path, "drop-backend", mode)
 	configureChild(cmd)
+	cmd.Env = withMemoryLimit(os.Environ(), memoryBudgetForVM(readMemTotalBytes()).Backend)
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	s.mu.Lock()
@@ -324,7 +325,7 @@ func (s *service) runBackend(ctx context.Context, mode, record string) error {
 	// transfer before serving. Each source has its own transfer timeout.
 	probeCtx := ctx
 	cancel := func() {}
-	_, markerErr := os.Stat(filepath.Join(s.root, "atlas", "private", "originals-enrolled"))
+	_, markerErr := os.Stat(filepath.Join(s.root, "forms", "private", "originals-enrolled"))
 	if s.localOnly || (mode != "recovered" && !errors.Is(markerErr, os.ErrNotExist)) {
 		probeCtx, cancel = context.WithTimeout(ctx, 90*time.Second)
 	}
