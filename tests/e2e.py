@@ -25,8 +25,11 @@ def free_port() -> int:
 def clean_env(home: Path) -> dict[str, str]:
     env = {k: v for k, v in os.environ.items() if not k.startswith(SCRUBBED_PREFIXES)}
     env['HOME'] = str(home)
+    env['USERPROFILE'] = str(home)
     env['XDG_CACHE_HOME'] = str(home / '.cache')
     env['XDG_CONFIG_HOME'] = str(home / '.config')
+    env['LOCALAPPDATA'] = str(home / 'AppData' / 'Local')
+    env['APPDATA'] = str(home / 'AppData' / 'Roaming')
     return env
 
 
