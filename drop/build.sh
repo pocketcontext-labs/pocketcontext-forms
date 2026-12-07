@@ -8,6 +8,7 @@ version="${DROP_VERSION:-}"
 revision="${DROP_COMMIT:-}"
 output_path="${DROP_OUTPUT:-drop/build/pocketcontext-forms-drop-linux-amd64}"
 skip_ui="${SKIP_UI:-0}"
+dev_mode="${DROP_DEV_BUILD:-0}"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -15,7 +16,8 @@ while [[ $# -gt 0 ]]; do
     --commit) revision="$2"; shift 2 ;;
     --output) output_path="$2"; shift 2 ;;
     --skip-ui) skip_ui=1; shift ;;
-    *) echo "usage: drop/build.sh [--version X.Y.Z] [--commit SHA] [--output PATH] [--skip-ui]" >&2; exit 2 ;;
+    --dev) dev_mode=1; shift ;;
+    *) echo "usage: drop/build.sh [--version X.Y.Z] [--commit SHA] [--output PATH] [--skip-ui] [--dev]" >&2; exit 2 ;;
   esac
 done
 
@@ -36,7 +38,9 @@ mkdir -p "$out_dir"
 tmp=$(mktemp -d "$out_dir/.compile.XXXXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 
-if [[ ! -f "$asset" ]] || ! gzip -dc "$asset" | sha256sum | grep -Fqx "$raw_sha  -"; then
+if [[ "$dev_mode" == "1" && -s "$asset" ]]; then
+  :
+elif [[ ! -f "$asset" ]] || ! gzip -dc "$asset" | sha256sum | grep -Fqx "$raw_sha  -"; then
   archive=litestream-0.5.18-linux-x86_64.tar.gz
   curl -fsSL --retry 3 "https://github.com/benbjohnson/litestream/releases/download/v0.5.18/$archive" -o "$tmp/$archive"
   echo "d3687b9fd0f2e9426bbd3da828429ff3f1dfc5c9b74d54fdf028e4ee510e7dea  $tmp/$archive" | sha256sum -c
@@ -53,6 +57,8 @@ fi
 
 tags="$(cat build-tags.txt),forms_drop"
 pkg=github.com/pocketcontext-labs/pocketcontext-forms/internal/buildinfo
+# Keep -trimpath -buildvcs=false and -s -w even in --dev so GOCACHE stays warm
+# for CGO/go-sqlite3 and the uploaded static ELF stays compact (~25 MiB smaller).
 CC="${CC:-musl-gcc}" CGO_ENABLED=1 GOOS=linux GOARCH=amd64 go build -trimpath -buildvcs=false -tags "$tags" \
   -ldflags "-s -w -linkmode external -extldflags=-static -X $pkg.Version=$version -X $pkg.Commit=$revision" \
   -o "$tmp/$out_name" ./cmd/pocketcontext-forms

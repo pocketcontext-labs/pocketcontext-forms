@@ -190,7 +190,7 @@ parsed:
 		return nil
 	}
 	spec := map[string][2][]string{
-		"serve":          {{"ui-dev", "port", "domain", "acme-email"}, {"take-over", "tcp-only", "headless", "mcp"}},
+		"serve":          {{"ui-dev", "port", "domain", "acme-email", "dev-http-address"}, {"take-over", "tcp-only", "headless", "mcp", "hosted", "hosted-init", "hosted-restore", "public-ui-dev"}},
 		"start":          {nil, {"take-over"}},
 		"ensure-running": {nil, {"take-over"}},
 		"stop":           {nil, nil},
@@ -260,7 +260,19 @@ parsed:
 			return err
 		}
 		if a.has("domain") {
-			opts := appserver.ServeOptions{TakeOver: a.bools["take-over"], Headless: true, HTTPSDomain: a.flags["domain"], ACMEEmail: a.flags["acme-email"], MCP: a.bools["mcp"]}
+			opts := appserver.ServeOptions{
+				TakeOver:       a.bools["take-over"],
+				UIDev:          a.flags["ui-dev"],
+				PublicUIDev:    a.bools["public-ui-dev"],
+				DevHTTPAddress: a.flags["dev-http-address"],
+				Headless:       true,
+				HTTPSDomain:    a.flags["domain"],
+				ACMEEmail:      a.flags["acme-email"],
+				MCP:            a.bools["mcp"],
+				Hosted:         a.bools["hosted"],
+				HostedInit:     a.bools["hosted-init"],
+				HostedRestore:  a.bools["hosted-restore"],
+			}
 			if opts.MCP {
 				opts.MCPHandler = newMCPHandler
 			}

@@ -9,9 +9,11 @@ import { test } from "node:test";
 import {
   assertPortAvailable,
   firstTunnelAddress,
+  launchConfiguration,
   parseOptions,
   projectOptions,
   run,
+  shouldRebuildGoFile,
   tunnelInstructions,
 } from "../scripts/dev.mjs";
 
@@ -272,6 +274,74 @@ test("a tunnel that stops without an address fails the launcher and stops the ot
     await assert.rejects(run(["--db", h.db, "--tunnel"], h.deps), /Tunnel stopped before it reported an address/);
     assert(h.children.every((child) => child.ended));
     assert(h.events.includes("spawn stop"), "the server is stopped through its authenticated endpoint");
+  } finally {
+    await h.cleanup();
+  }
+});
+
+test("launcher configures hosted --public-domain with --dev-http-address and scrubs hosted env from Vite", () => {
+  const opts = parseOptions(["--db", "example.db", "--public-domain", "forms-dev.example.test", "--watch-go"]);
+  assert.equal(opts.publicDomain, "forms-dev.example.test");
+  assert.equal(opts.devHTTPAddress, "127.0.0.1:18098");
+  assert.equal(opts.watchGo, true);
+  const cfg = launchConfiguration(
+    { ...opts, port: 8100 },
+    { PATH: "/usr/bin", POCKETCONTEXT_FORMS_SMTP_PASSWORD: "secret", POCKETCONTEXT_FORMS_OWNER_EMAIL: "dev@example.test" },
+  );
+  assert.deepEqual(cfg.args, [
+    "serve", "--db", opts.db, "--ui-dev", "http://127.0.0.1:5173",
+    "--headless", "--hosted", "--domain", "forms-dev.example.test",
+    "--mcp", "--public-ui-dev", "--dev-http-address", "127.0.0.1:18098",
+  ]);
+  assert.equal(cfg.viteEnv.POCKETCONTEXT_FORMS_SMTP_PASSWORD, undefined);
+  assert.equal(cfg.viteEnv.POCKETCONTEXT_FORMS_OWNER_EMAIL, undefined);
+  assert.equal(cfg.viteEnv.POCKETCONTEXT_FORMS_DEV_PUBLIC_DOMAIN, "forms-dev.example.test");
+  assert.throws(() => parseOptions(["--db", "example.db", "--dev-http-address", "127.0.0.1:18098"]), /requires --public-domain/);
+  assert.throws(() => parseOptions(["--db", "example.db", "--tunnel", "--public-domain", "forms-dev.example.test"]), /cannot be combined/);
+});
+
+test("shouldRebuildGoFile selects Go server files and ignores tests and UI", () => {
+  assert.equal(shouldRebuildGoFile("cmd/pocketcontext-forms/main.go"), true);
+  assert.equal(shouldRebuildGoFile("internal/formsruntime/store.go"), true);
+  assert.equal(shouldRebuildGoFile("go.mod"), true);
+  assert.equal(shouldRebuildGoFile("internal/client/https_test.go"), false);
+  assert.equal(shouldRebuildGoFile("ui/src/App.tsx"), false);
+});
+
+test("--watch-go rebuilds and restarts only the backend while keeping Vite alive", async () => {
+  const h = await harness();
+  let triggerChange;
+  let watcherClosed = false;
+  let rebuildCalls = 0;
+  let replaced = 0;
+  try {
+    const running = run(["--db", h.db, "--watch-go"], {
+      ...h.deps,
+      watchGo: async (_dir, cb) => {
+        triggerChange = cb;
+        return () => { watcherClosed = true; };
+      },
+      rebuildGo: async (options) => {
+        rebuildCalls += 1;
+        if (rebuildCalls === 1) return { ok: false, reason: "exit 1" };
+        return { ok: true, nextBinary: `${options.binary}.dev-next` };
+      },
+      replaceBinary: async () => { replaced += 1; },
+    });
+    await waitFor(() => typeof triggerChange === "function" && h.text().includes("automatic backend rebuilds"), "ready");
+    triggerChange("internal/formsruntime/store.go");
+    await waitFor(() => h.text().includes("keeping previous backend running"), "failed rebuild");
+    assert.equal(replaced, 0);
+    triggerChange("internal/formsruntime/store.go");
+    await waitFor(() => h.text().includes("Backend restarted at"), "restarted");
+    assert.equal(replaced, 1);
+    h.signals.emit("SIGINT");
+    await running;
+    assert.equal(watcherClosed, true);
+    assert.deepEqual(
+      h.events.filter((e) => e.startsWith("spawn")),
+      ["spawn vite", "spawn serve", "spawn stop", "spawn serve", "spawn stop"],
+    );
   } finally {
     await h.cleanup();
   }

@@ -12,6 +12,26 @@ import (
 // validateHTTPSArgs keeps public mode explicit: without --domain, serve stays on
 // loopback exactly as before, and the public mode options are refused.
 func validateHTTPSArgs(a *args) error {
+	if a.bools["public-ui-dev"] && (!a.has("ui-dev") || a.flags["ui-dev"] == "" || !a.has("domain") || !a.bools["headless"]) {
+		return fail(2, "--public-ui-dev requires --ui-dev, --domain and --headless")
+	}
+	if a.has("dev-http-address") {
+		if !a.bools["hosted"] || !a.bools["public-ui-dev"] {
+			return fail(2, "--dev-http-address requires --hosted and --public-ui-dev")
+		}
+		if err := appserver.ValidateDevHTTPAddress(a.flags["dev-http-address"]); err != nil {
+			return fail(2, "%v", err)
+		}
+	}
+	if a.bools["hosted-restore"] && (!a.bools["hosted"] || a.bools["hosted-init"]) {
+		return fail(2, "--hosted-restore requires --hosted and excludes --hosted-init")
+	}
+	if a.bools["hosted-init"] && !a.bools["hosted"] {
+		return fail(2, "--hosted-init requires --hosted")
+	}
+	if a.bools["hosted"] && (!a.bools["mcp"] || !a.bools["headless"] || !a.has("domain") || a.has("acme-email")) {
+		return fail(2, "--hosted requires --headless --domain --mcp and excludes --acme-email")
+	}
 	if a.bools["mcp"] && !a.has("domain") {
 		return fail(2, "--mcp requires --domain and --headless")
 	}
@@ -30,8 +50,8 @@ func validateHTTPSArgs(a *args) error {
 	if err := appserver.ValidateHTTPSDomain(a.flags["domain"]); err != nil {
 		return fail(2, "%v", err)
 	}
-	if !a.bools["headless"] || a.bools["tcp-only"] || a.has("port") || a.has("ui-dev") {
-		return fail(2, "--domain requires --headless and cannot be combined with --tcp-only, --port or --ui-dev; HTTPS uses port 443 and HTTP uses port 80")
+	if !a.bools["headless"] || a.bools["tcp-only"] || a.has("port") || (a.has("ui-dev") && !a.bools["public-ui-dev"]) {
+		return fail(2, "--domain requires --headless and excludes --tcp-only and --port; --ui-dev additionally requires --public-ui-dev")
 	}
 	if a.has("acme-email") {
 		email := a.flags["acme-email"]
@@ -55,6 +75,9 @@ func openPublicReader(p *appserver.Project) (map[string]any, error) {
 	}
 	if info.Key != p.Key || (p.Config.Instance != "" && info.Instance != p.Config.Instance) {
 		return nil, fail(1, "running server identity differs from the selected project")
+	}
+	if info.Hosted {
+		return map[string]any{"url": info.PublicURL, "public": true, "note": "Open this website and sign in with email."}, nil
 	}
 	base := info.PublicURL
 	u, err := url.Parse(base)
