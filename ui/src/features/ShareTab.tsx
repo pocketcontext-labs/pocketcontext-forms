@@ -13,7 +13,15 @@ export function ShareTab({
   const [copiedLink, setCopiedLink] = useState(false);
   const [copiedEmbed, setCopiedEmbed] = useState(false);
   const publicUrl = `${window.location.origin}/f/${form.slug}`;
-  const embedCode = `<iframe src="${publicUrl}" title="${form.title.replace(/"/g, "&quot;")}" style="width:100%;height:640px;border:0;border-radius:14px" loading="lazy"></iframe>`;
+  const embedUrl = `${publicUrl}?embed=1`;
+  const isTransparent = form.settings.customTheme?.bg === "transparent";
+  const escapedTitle = form.title.replace(/"/g, "&quot;");
+  const embedStyle = isTransparent
+    ? "width:100%;height:520px;border:0;background:transparent"
+    : "width:100%;height:520px;border:0;border-radius:14px";
+  const embedCode = isTransparent
+    ? `<iframe src="${embedUrl}" title="${escapedTitle}" allowtransparency="true" style="${embedStyle}" loading="lazy"></iframe>`
+    : `<iframe src="${embedUrl}" title="${escapedTitle}" style="${embedStyle}" loading="lazy"></iframe>`;
 
   const copyText = async (text: string, which: "link" | "embed") => {
     try {
@@ -95,7 +103,13 @@ export function ShareTab({
         </div>
         <p className="text-xs text-[var(--pc-text-muted)]">
           Paste this snippet into your website HTML. Submissions stay same-origin inside
-          the frame with strict CSP isolation.
+          the frame with strict CSP isolation. When embedded with{" "}
+          <code className="rounded bg-[var(--pc-surface-subtle)] px-1 py-0.5">?embed=1</code>,
+          the frame also posts{" "}
+          <code className="rounded bg-[var(--pc-surface-subtle)] px-1 py-0.5">
+            {`{ type: "pocketcontext-forms:resize", slug, height }`}
+          </code>{" "}
+          messages so your page can optionally auto-resize the iframe height.
         </p>
         <textarea
           readOnly

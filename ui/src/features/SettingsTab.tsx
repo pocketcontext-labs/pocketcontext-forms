@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Archive, ImagePlus, X } from "lucide-react";
+import { Archive, ImagePlus, RotateCcw, X } from "lucide-react";
 import { api } from "../api";
 import {
   AlertDialog,
@@ -9,11 +9,38 @@ import {
   AlertDialogDescription,
   AlertDialogTitle,
   Button,
+  SegmentedControl,
+  SegmentedControlItem,
   Switch,
   toast,
 } from "../components/ui/primitives";
-import type { FormRecord, ThemeId } from "../forms/types";
-import { THEMES } from "../forms/types";
+import type {
+  CustomTheme,
+  CustomThemeFont,
+  CustomThemeRadius,
+  FormRecord,
+  ThemeId,
+} from "../forms/types";
+import { THEMES, cleanCustomTheme, isValidHexColor } from "../forms/types";
+
+type ColorFieldKey =
+  | "bg"
+  | "text"
+  | "muted"
+  | "accent"
+  | "accentText"
+  | "field"
+  | "fieldBorder";
+
+const COLOR_FIELDS: { key: ColorFieldKey; label: string }[] = [
+  { key: "bg", label: "Background" },
+  { key: "text", label: "Text" },
+  { key: "muted", label: "Muted text" },
+  { key: "accent", label: "Accent" },
+  { key: "accentText", label: "Accent button text" },
+  { key: "field", label: "Input background" },
+  { key: "fieldBorder", label: "Input border" },
+];
 
 export function SettingsTab({
   form,
@@ -30,19 +57,29 @@ export function SettingsTab({
   const [slug, setSlug] = useState(form.slug);
   const [slugError, setSlugError] = useState("");
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [colorDrafts, setColorDrafts] = useState<Partial<Record<ColorFieldKey, string>>>({});
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingPatchRef = useRef<Record<string, unknown> | null>(null);
+  const formRef = useRef(form);
+  formRef.current = form;
 
   useEffect(() => {
     setTitle(form.title);
     setSlug(form.slug);
+    setColorDrafts({});
   }, [form.id]);
 
   const persistUpdate = async (patch: Record<string, unknown>) => {
+    if (timerRef.current) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+    pendingPatchRef.current = null;
     onSaveStatus("saving");
     setSlugError("");
     try {
       const res = await api.writeOp<{ form: FormRecord }>("form.update", {
-        form_id: form.id,
+        form_id: formRef.current.id,
         ...patch,
       });
       onFormChange(res.form);
@@ -57,8 +94,73 @@ export function SettingsTab({
 
   const scheduleUpdate = (patch: Record<string, unknown>, ms = 600) => {
     if (timerRef.current) clearTimeout(timerRef.current);
+    pendingPatchRef.current = { ...(pendingPatchRef.current || {}), ...patch };
     onSaveStatus("saving");
-    timerRef.current = setTimeout(() => void persistUpdate(patch), ms);
+    timerRef.current = setTimeout(() => {
+      const next = pendingPatchRef.current;
+      if (next) void persistUpdate(next);
+    }, ms);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current) {
+        clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
+      if (pendingPatchRef.current) {
+        const next = pendingPatchRef.current;
+        pendingPatchRef.current = null;
+        void api.writeOp("form.update", { form_id: formRef.current.id, ...next }).catch(() => {});
+      }
+    };
+  }, []);
+
+  const basePreset = THEMES.find((t) => t.id === form.theme) || THEMES[0];
+  const activeCustomTheme: CustomTheme = form.settings.customTheme || {};
+  const hasCustomOverrides = Boolean(cleanCustomTheme(activeCustomTheme));
+  const isTransparentBg = activeCustomTheme.bg === "transparent";
+
+  const applyCustomTheme = (nextRaw: CustomTheme | null, immediate = false) => {
+    const cleaned = cleanCustomTheme(nextRaw);
+    const nextSettings = {
+      ...form.settings,
+      customTheme: cleaned,
+    };
+    onFormChange({
+      ...form,
+      settings: nextSettings,
+    });
+    const payload = {
+      settings: {
+        ...form.settings,
+        customTheme: cleaned ?? null,
+      },
+    };
+    if (immediate) {
+      void persistUpdate(payload);
+    } else {
+      scheduleUpdate(payload, 350);
+    }
+  };
+
+  const updateColorOverride = (key: ColorFieldKey, rawValue: string, immediate = false) => {
+    const trimmed = rawValue.trim();
+    const next: CustomTheme = { ...activeCustomTheme };
+    if (trimmed === "") {
+      delete next[key];
+      applyCustomTheme(next, immediate);
+      return;
+    }
+    if (key === "bg" && trimmed.toLowerCase() === "transparent") {
+      next.bg = "transparent";
+      applyCustomTheme(next, immediate);
+      return;
+    }
+    if (isValidHexColor(trimmed)) {
+      next[key] = trimmed.toLowerCase();
+      applyCustomTheme(next, immediate);
+    }
   };
 
   const handleUploadLogo = async (file: File) => {
@@ -205,6 +307,203 @@ export function SettingsTab({
                 </button>
               );
             })}
+          </div>
+        </div>
+
+        <div className="pt-4 border-t border-[var(--pc-border)] space-y-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0">
+              <div className="text-sm font-medium">Custom appearance</div>
+              <div className="text-xs text-[var(--pc-text-muted)] mt-0.5">
+                Override the selected theme preset with custom colors, typography, and corner
+                style.
+              </div>
+            </div>
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={!hasCustomOverrides}
+              onClick={() => {
+                setColorDrafts({});
+                applyCustomTheme(null, true);
+              }}
+            >
+              <RotateCcw size={14} />
+              Reset to preset
+            </Button>
+          </div>
+
+          <div className="flex items-center justify-between gap-4 rounded-lg border border-[var(--pc-border)] bg-[var(--pc-surface-subtle)]/60 px-3.5 py-2.5">
+            <div className="min-w-0">
+              <div className="text-sm font-medium">Transparent background (for embeds)</div>
+              <div className="text-xs text-[var(--pc-text-muted)] mt-0.5">
+                Lets the host page surface show through when embedded in an iframe.
+              </div>
+            </div>
+            <Switch
+              checked={isTransparentBg}
+              aria-label="Transparent background (for embeds)"
+              onCheckedChange={(checked) => {
+                setColorDrafts((prev) => {
+                  const copy = { ...prev };
+                  delete copy.bg;
+                  return copy;
+                });
+                const next: CustomTheme = { ...activeCustomTheme };
+                if (checked) {
+                  next.bg = "transparent";
+                } else {
+                  delete next.bg;
+                }
+                applyCustomTheme(next, true);
+              }}
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {COLOR_FIELDS.map(({ key, label }) => {
+              const savedVal = activeCustomTheme[key] || "";
+              const draftVal = key in colorDrafts ? colorDrafts[key] ?? "" : savedVal;
+              const fallbackHex = basePreset[key];
+              const isBgTransparent = key === "bg" && isTransparentBg;
+              const pickerValue = isValidHexColor(draftVal)
+                ? draftVal.toLowerCase()
+                : isValidHexColor(savedVal)
+                  ? savedVal.toLowerCase()
+                  : fallbackHex;
+              const hasInvalidDraft =
+                !isBgTransparent &&
+                draftVal.trim() !== "" &&
+                !isValidHexColor(draftVal);
+
+              return (
+                <div key={key} className="space-y-1">
+                  <label
+                    htmlFor={`custom-color-${key}`}
+                    className="block text-xs font-medium text-[var(--pc-text)]"
+                  >
+                    {label}
+                  </label>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="color"
+                      aria-label={`${label} color picker`}
+                      disabled={isBgTransparent}
+                      value={pickerValue}
+                      onChange={(e) => {
+                        const hex = e.target.value.toLowerCase();
+                        setColorDrafts((prev) => ({ ...prev, [key]: hex }));
+                        updateColorOverride(key, hex, false);
+                      }}
+                      className="h-9 w-9 shrink-0 cursor-pointer rounded-md border border-[var(--pc-border-strong)] bg-[var(--pc-surface)] p-0.5 disabled:cursor-not-allowed disabled:opacity-50"
+                    />
+                    <input
+                      id={`custom-color-${key}`}
+                      type="text"
+                      spellCheck={false}
+                      disabled={isBgTransparent}
+                      value={isBgTransparent ? "transparent" : draftVal}
+                      placeholder={fallbackHex}
+                      maxLength={11}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setColorDrafts((prev) => ({ ...prev, [key]: val }));
+                        if (val.trim() === "" || isValidHexColor(val)) {
+                          updateColorOverride(key, val, false);
+                        }
+                      }}
+                      onBlur={() => {
+                        if (hasInvalidDraft) {
+                          setColorDrafts((prev) => {
+                            const copy = { ...prev };
+                            delete copy[key];
+                            return copy;
+                          });
+                        }
+                      }}
+                      className={`pc-input font-mono text-xs min-w-0 flex-1 ${
+                        hasInvalidDraft ? "border-[var(--pc-danger)]" : ""
+                      }`}
+                    />
+                    {savedVal && !isBgTransparent && (
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        aria-label={`Clear ${label} override`}
+                        onClick={() => {
+                          setColorDrafts((prev) => {
+                            const copy = { ...prev };
+                            delete copy[key];
+                            return copy;
+                          });
+                          updateColorOverride(key, "", true);
+                        }}
+                      >
+                        <X size={13} />
+                      </Button>
+                    )}
+                  </div>
+                  {hasInvalidDraft && (
+                    <p className="text-[11px] text-[var(--pc-danger)]">
+                      Use a 6-digit hex color like {fallbackHex}.
+                    </p>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+            <label className="block space-y-1.5 text-xs font-medium">
+              <span>Font</span>
+              <select
+                aria-label="Custom font"
+                value={activeCustomTheme.font === "sans" ? "" : activeCustomTheme.font || ""}
+                onChange={(e) => {
+                  const val = e.target.value as CustomThemeFont;
+                  const next: CustomTheme = { ...activeCustomTheme };
+                  if (val) {
+                    next.font = val;
+                  } else {
+                    delete next.font;
+                  }
+                  applyCustomTheme(next, true);
+                }}
+                className="pc-select"
+              >
+                <option value="">Default</option>
+                <option value="plex">IBM Plex Sans</option>
+                <option value="serif">Serif</option>
+                <option value="mono">Monospace</option>
+              </select>
+            </label>
+
+            <div className="space-y-1.5">
+              <span className="block text-xs font-medium">Corners</span>
+              <SegmentedControl
+                aria-label="Corner radius"
+                value={activeCustomTheme.radius || "md"}
+                onValueChange={(val) => {
+                  if (!val) return;
+                  const next: CustomTheme = {
+                    ...activeCustomTheme,
+                    radius: val as CustomThemeRadius,
+                  };
+                  applyCustomTheme(next, true);
+                }}
+                className="pc-seg w-full"
+              >
+                <SegmentedControlItem value="sm" className="pc-seg-item flex-1">
+                  Sharp
+                </SegmentedControlItem>
+                <SegmentedControlItem value="md" className="pc-seg-item flex-1">
+                  Rounded
+                </SegmentedControlItem>
+                <SegmentedControlItem value="lg" className="pc-seg-item flex-1">
+                  Soft
+                </SegmentedControlItem>
+              </SegmentedControl>
+            </div>
           </div>
         </div>
 

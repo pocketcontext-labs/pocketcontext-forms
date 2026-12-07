@@ -52,6 +52,7 @@ type PublicConfig struct {
 var (
 	publicCollectionName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_]*$`)
 	publicFormPagePath   = regexp.MustCompile(`^/f/[a-z0-9]+(-[a-z0-9]+)*$`)
+	publicFormThemePath  = regexp.MustCompile(`^/f/[a-z0-9]+(-[a-z0-9]+)*/theme\.css$`)
 	publicFormAssetPath  = regexp.MustCompile(`^/f/[a-z0-9]+(-[a-z0-9]+)*/assets/[A-Za-z0-9_-]{1,64}$`)
 	publicFormJSONPath   = regexp.MustCompile(`^/api/forms/public/[a-z0-9]+(-[a-z0-9]+)*$`)
 	publicFormPostPath   = regexp.MustCompile(`^/api/forms/public/[a-z0-9]+(-[a-z0-9]+)*/(start|answer)$`)
@@ -140,6 +141,7 @@ func (c *PublicConfig) Route(method, path string) bool {
 			return true
 		}
 		if publicFormPagePath.MatchString(path) ||
+			publicFormThemePath.MatchString(path) ||
 			publicFormAssetPath.MatchString(path) ||
 			publicFormJSONPath.MatchString(path) ||
 			ownerAssetPath.MatchString(path) ||

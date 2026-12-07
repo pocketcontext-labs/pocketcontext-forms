@@ -228,7 +228,7 @@ type mcpFormsReadInput struct {
 
 type mcpFormsWriteInput struct {
 	Op             string         `json:"op" jsonschema:"form.create, form.update, form.publish, form.unpublish, form.archive, form.restore, block.create, block.update, block.reorder, block.archive, response.archive, or response.restore"`
-	Input          map[string]any `json:"input,omitempty" jsonschema:"operation parameters (e.g. title, slug, theme, blocks, form_id, block_id, expected_revision)"`
+	Input          map[string]any `json:"input,omitempty" jsonschema:"operation parameters (e.g. title, slug, theme, settings including customTheme, blocks, form_id, block_id, expected_revision)"`
 	IdempotencyKey string         `json:"idempotency_key,omitempty" jsonschema:"optional unique key to make retries safe"`
 	ReportedAgent  string         `json:"reported_agent,omitempty" jsonschema:"optional agent name recorded in form_events audit log"`
 }

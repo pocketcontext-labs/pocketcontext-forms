@@ -10,6 +10,7 @@ Use `--url {{URL}}` to operate the remote server. Never touch local database fil
 ```sh
 {{BINARY}} read dashboard --url "{{URL}}" --pretty
 {{BINARY}} write form.create '{"title":"Feedback"}' --url "{{URL}}" --pretty
+{{BINARY}} write form.update '{"form_id":"<id>","settings":{"allowEmbed":true,"customTheme":{"bg":"transparent","accent":"#2563eb","font":"plex","radius":"md"}}}' --url "{{URL}}" --pretty
 {{BINARY}} write form.publish '{"form_id":"<id>"}' --url "{{URL}}" --pretty
 {{BINARY}} read responses.list '{"form_id":"<id>","include_unfinished":true}' --url "{{URL}}" --pretty
 {{BINARY}} sql "SELECT id, title, slug, status FROM forms ORDER BY updated DESC" --url "{{URL}}" --pretty

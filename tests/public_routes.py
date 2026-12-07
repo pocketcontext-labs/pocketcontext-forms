@@ -68,6 +68,7 @@ def main() -> None:
             # Unknown public form slug returns 404 cleanly.
             assert http_status(base + '/api/forms/public/nonexistent-slug') == 404
             assert http_status(base + '/f/nonexistent-slug') == 404
+            assert http_status(base + '/f/nonexistent-slug/theme.css') == 404
             assert http_status(base + '/api/bundle/auth-mode') == 200
             assert http_status(base + '/') == 200
         finally:

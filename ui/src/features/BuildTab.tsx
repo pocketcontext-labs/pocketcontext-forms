@@ -629,6 +629,7 @@ export function BuildTab({
             <ScreenView
               block={selectedBlock}
               theme={form.theme}
+              customTheme={form.settings.customTheme}
               logoUrl={form.logo_url}
               showProgress={form.settings.showProgress}
               progress={

@@ -3,6 +3,7 @@ package formsruntime
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"image"
 	"image/color"
@@ -18,6 +19,7 @@ import (
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/pocketcontext-labs/pocketcontext-core/appserver"
 	"github.com/pocketcontext-labs/pocketcontext-core/portablebackup"
+	"github.com/pocketcontext-labs/pocketcontext-core/sqliteuri"
 )
 
 type formsTestHarness struct {
@@ -318,5 +320,241 @@ func TestEndToEndFormLifecyclePublicSubmissionsAndBackup(t *testing.T) {
 	}
 	if err := ReconcileRestoredOwner(context.Background(), ext2.DBPath, "staging@example.test", true, true); err != nil {
 		t.Fatalf("reconcile unpublishAll: %v", err)
+	}
+}
+
+func TestCustomThemeValidationThemeCSSAndBackup(t *testing.T) {
+	h := newFormsHarness(t)
+
+	// 1. Create a form with valid customTheme (uppercase hex should normalize to lowercase).
+	createBody := `{
+		"op": "form.create",
+		"input": {
+			"title": "Branded Form",
+			"slug": "branded-form",
+			"theme": "paper",
+			"settings": {
+				"showProgress": true,
+				"allowEmbed": true,
+				"customTheme": {
+					"bg": "#F7F8FA",
+					"text": "#112233",
+					"muted": "#445566",
+					"accent": "#2563EB",
+					"accentText": "#FFFFFF",
+					"field": "#FEFEFE",
+					"fieldBorder": "#CBD5E1",
+					"font": "plex",
+					"radius": "lg"
+				}
+			}
+		}
+	}`
+	res := h.do("POST", "/api/forms/agent-write", h.token, createBody, nil)
+	if res.Code != 200 {
+		t.Fatalf("create with customTheme failed: %d %s", res.Code, res.Body)
+	}
+	var created struct {
+		Form struct {
+			ID       string       `json:"id"`
+			Settings FormSettings `json:"settings"`
+		} `json:"form"`
+	}
+	if err := json.Unmarshal(res.Body.Bytes(), &created); err != nil {
+		t.Fatal(err)
+	}
+	if created.Form.Settings.CustomTheme == nil {
+		t.Fatalf("expected customTheme to be persisted")
+	}
+	ct := created.Form.Settings.CustomTheme
+	if ct.Bg != "#f7f8fa" || ct.Text != "#112233" || ct.Accent != "#2563eb" || ct.Font != "plex" || ct.Radius != "lg" {
+		t.Fatalf("unexpected normalized customTheme: %+v", ct)
+	}
+
+	// 2. Reject invalid customTheme payloads with 400 (bad hex, CSS injection, transparent on non-bg, invalid enums, unknown key).
+	invalidPayloads := []string{
+		`{"op":"form.update","input":{"form_id":"` + created.Form.ID + `","settings":{"customTheme":{"bg":"#fff"}}}}`,
+		`{"op":"form.update","input":{"form_id":"` + created.Form.ID + `","settings":{"customTheme":{"bg":"#123456; } body{background:url(x)"}}}}`,
+		`{"op":"form.update","input":{"form_id":"` + created.Form.ID + `","settings":{"customTheme":{"text":"transparent"}}}}`,
+		`{"op":"form.update","input":{"form_id":"` + created.Form.ID + `","settings":{"customTheme":{"accent":"transparent"}}}}`,
+		`{"op":"form.update","input":{"form_id":"` + created.Form.ID + `","settings":{"customTheme":{"font":"comic-sans"}}}}`,
+		`{"op":"form.update","input":{"form_id":"` + created.Form.ID + `","settings":{"customTheme":{"radius":"xl"}}}}`,
+		`{"op":"form.update","input":{"form_id":"` + created.Form.ID + `","settings":{"customTheme":{"unknown":"#112233"}}}}`,
+		`{"op":"form.update","input":{"form_id":"` + created.Form.ID + `","settings":{"customTheme":"not-an-object"}}}`,
+	}
+	for i, body := range invalidPayloads {
+		bad := h.do("POST", "/api/forms/write", h.token, body, nil)
+		if bad.Code != 400 {
+			t.Fatalf("invalid case %d: expected 400, got %d %s", i, bad.Code, bad.Body)
+		}
+	}
+
+	// 3. Updating another setting without customTheme preserves existing customTheme.
+	keepRes := h.do("POST", "/api/forms/write", h.token, `{"op":"form.update","input":{"form_id":"`+created.Form.ID+`","settings":{"showProgress":false}}}`, nil)
+	if keepRes.Code != 200 {
+		t.Fatalf("update showProgress failed: %d %s", keepRes.Code, keepRes.Body)
+	}
+	var kept struct {
+		Form struct {
+			Settings FormSettings `json:"settings"`
+		} `json:"form"`
+	}
+	_ = json.Unmarshal(keepRes.Body.Bytes(), &kept)
+	if kept.Form.Settings.ShowProgress || kept.Form.Settings.CustomTheme == nil || kept.Form.Settings.CustomTheme.Accent != "#2563eb" {
+		t.Fatalf("expected customTheme to be preserved, got %+v", kept.Form.Settings)
+	}
+
+	// 4. Draft, unknown, and invalid slugs all return identical neutral 404 on /f/{slug}/theme.css.
+	draftCSS := h.do("GET", "/f/branded-form/theme.css", "", "", nil)
+	unknownCSS := h.do("GET", "/f/does-not-exist/theme.css", "", "", nil)
+	invalidCSS := h.do("GET", "/f/BAD_SLUG/theme.css", "", "", nil)
+	if draftCSS.Code != 404 || unknownCSS.Code != 404 || invalidCSS.Code != 404 {
+		t.Fatalf("expected 404s for draft/unknown/invalid theme.css, got %d/%d/%d", draftCSS.Code, unknownCSS.Code, invalidCSS.Code)
+	}
+	if draftCSS.Body.String() != unknownCSS.Body.String() || draftCSS.Body.String() != invalidCSS.Body.String() {
+		t.Fatalf("expected neutral identical 404 bodies: draft=%q unknown=%q invalid=%q", draftCSS.Body.String(), unknownCSS.Body.String(), invalidCSS.Body.String())
+	}
+
+	// 5. Publish form -> /f/{slug}/theme.css serves deterministic CSS and /f/{slug} links it in <head>.
+	if pub := h.do("POST", "/api/forms/write", h.token, `{"op":"form.publish","input":{"form_id":"`+created.Form.ID+`"}}`, nil); pub.Code != 200 {
+		t.Fatalf("publish failed: %d %s", pub.Code, pub.Body)
+	}
+	themeRes := h.do("GET", "/f/branded-form/theme.css", "", "", nil)
+	if themeRes.Code != 200 {
+		t.Fatalf("expected 200 on published theme.css, got %d %s", themeRes.Code, themeRes.Body)
+	}
+	if ctHdr := themeRes.Header().Get("Content-Type"); ctHdr != "text/css; charset=utf-8" {
+		t.Fatalf("unexpected Content-Type: %q", ctHdr)
+	}
+	if themeRes.Header().Get("Cache-Control") != "no-store" ||
+		themeRes.Header().Get("Referrer-Policy") != "no-referrer" ||
+		themeRes.Header().Get("X-Content-Type-Options") != "nosniff" ||
+		!strings.Contains(themeRes.Header().Get("X-Robots-Tag"), "noindex") {
+		t.Fatalf("missing security headers on theme.css: %v", themeRes.Header())
+	}
+	cssBody := themeRes.Body.String()
+	for _, want := range []string{
+		"background: #f7f8fa;",
+		"color: #112233;",
+		"--f-bg: #f7f8fa;",
+		"--f-accent: #2563eb;",
+		`--f-font: "IBM Plex Sans"`,
+		"--f-radius: 16px;",
+	} {
+		if !strings.Contains(cssBody, want) {
+			t.Fatalf("theme.css missing %q:\n%s", want, cssBody)
+		}
+	}
+	headRes := h.do("HEAD", "/f/branded-form/theme.css", "", "", nil)
+	if headRes.Code != 200 || headRes.Body.Len() != 0 {
+		t.Fatalf("expected 200 empty body on HEAD theme.css, got %d len=%d", headRes.Code, headRes.Body.Len())
+	}
+
+	// HTML page injects <link rel="stylesheet" href="/f/branded-form/theme.css"> before </head> under strict CSP.
+	pageRes := h.do("GET", "/f/branded-form", "", "", nil)
+	if pageRes.Code != 200 {
+		t.Fatalf("expected 200 on /f/branded-form, got %d", pageRes.Code)
+	}
+	html := pageRes.Body.String()
+	linkTag := `<link rel="stylesheet" href="/f/branded-form/theme.css">`
+	linkIdx := strings.Index(html, linkTag)
+	headCloseIdx := strings.Index(strings.ToLower(html), "</head>")
+	if linkIdx < 0 || headCloseIdx < 0 || linkIdx > headCloseIdx {
+		t.Fatalf("expected %q before </head> in public HTML:\n%s", linkTag, html)
+	}
+	if !strings.Contains(pageRes.Header().Get("Content-Security-Policy"), "style-src 'self'") {
+		t.Fatalf("strict style-src 'self' missing: %s", pageRes.Header().Get("Content-Security-Policy"))
+	}
+
+	// Public JSON exposes settings.customTheme.
+	pubJSON := h.do("GET", "/api/forms/public/branded-form", "", "", nil)
+	if pubJSON.Code != 200 {
+		t.Fatalf("public JSON failed: %d %s", pubJSON.Code, pubJSON.Body)
+	}
+	var pubPayload struct {
+		Form struct {
+			Settings FormSettings `json:"settings"`
+		} `json:"form"`
+	}
+	if err := json.Unmarshal(pubJSON.Body.Bytes(), &pubPayload); err != nil {
+		t.Fatal(err)
+	}
+	if pubPayload.Form.Settings.CustomTheme == nil || pubPayload.Form.Settings.CustomTheme.Font != "plex" {
+		t.Fatalf("expected customTheme in public JSON, got %+v", pubPayload.Form.Settings)
+	}
+
+	// 6. Transparent bg works and emits transparent CSS on html, body and --f-bg.
+	transRes := h.do("POST", "/api/forms/write", h.token, `{"op":"form.update","input":{"form_id":"`+created.Form.ID+`","settings":{"customTheme":{"bg":"TRANSPARENT","accent":"#0f766e","radius":"sm"}}}}`, nil)
+	if transRes.Code != 200 {
+		t.Fatalf("transparent bg update failed: %d %s", transRes.Code, transRes.Body)
+	}
+	transCSS := h.do("GET", "/f/branded-form/theme.css", "", "", nil)
+	if transCSS.Code != 200 || !strings.Contains(transCSS.Body.String(), "background: transparent;") || !strings.Contains(transCSS.Body.String(), "--f-bg: transparent;") || !strings.Contains(transCSS.Body.String(), "--f-radius: 6px;") {
+		t.Fatalf("unexpected transparent theme.css:\n%s", transCSS.Body.String())
+	}
+
+	// 7. Portable backup round-trip preserves settings_json.customTheme.
+	zipPath := filepath.Join(t.TempDir(), "custom-theme.zip")
+	liveDB := filepath.Join(h.app.DataDir(), "data.db")
+	if err := CreateFormsPortableBackup(context.Background(), zipPath, liveDB, h.projectDir, h.cacheDir, nil, portablebackup.DefaultMaxBytes); err != nil {
+		t.Fatalf("portable backup: %v", err)
+	}
+	ext, err := portablebackup.ExtractAndValidate(context.Background(), zipPath, t.TempDir(), portablebackup.ExtractOptions{ExpectedApp: "forms", MaxBytes: portablebackup.DefaultMaxBytes})
+	if err != nil {
+		t.Fatalf("extract backup: %v", err)
+	}
+	u := sqliteuri.File(ext.DBPath)
+	db, err := sql.Open("sqlite3", u.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var restoredSettingsJSON string
+	if err := db.QueryRow(`SELECT settings_json FROM forms WHERE id = ?`, created.Form.ID).Scan(&restoredSettingsJSON); err != nil {
+		t.Fatalf("query restored settings_json: %v", err)
+	}
+	restoredSettings := ParseFormSettings(restoredSettingsJSON)
+	if restoredSettings.CustomTheme == nil || restoredSettings.CustomTheme.Bg != "transparent" || restoredSettings.CustomTheme.Accent != "#0f766e" || restoredSettings.CustomTheme.Radius != "sm" {
+		t.Fatalf("restored customTheme mismatch: %+v (raw=%s)", restoredSettings.CustomTheme, restoredSettingsJSON)
+	}
+
+	// 8. Clearing customTheme via {} and via null resets to nil.
+	clearEmpty := h.do("POST", "/api/forms/write", h.token, `{"op":"form.update","input":{"form_id":"`+created.Form.ID+`","settings":{"customTheme":{}}}}`, nil)
+	if clearEmpty.Code != 200 {
+		t.Fatalf("clear via {} failed: %d %s", clearEmpty.Code, clearEmpty.Body)
+	}
+	var cleared struct {
+		Form struct {
+			Settings FormSettings `json:"settings"`
+		} `json:"form"`
+	}
+	_ = json.Unmarshal(clearEmpty.Body.Bytes(), &cleared)
+	if cleared.Form.Settings.CustomTheme != nil {
+		t.Fatalf("expected customTheme nil after {}, got %+v", cleared.Form.Settings.CustomTheme)
+	}
+
+	// Re-set then clear via null.
+	_ = h.do("POST", "/api/forms/write", h.token, `{"op":"form.update","input":{"form_id":"`+created.Form.ID+`","settings":{"customTheme":{"accent":"#111111"}}}}`, nil)
+	clearNull := h.do("POST", "/api/forms/write", h.token, `{"op":"form.update","input":{"form_id":"`+created.Form.ID+`","settings":{"customTheme":null}}}`, nil)
+	if clearNull.Code != 200 {
+		t.Fatalf("clear via null failed: %d %s", clearNull.Code, clearNull.Body)
+	}
+	var clearedNull struct {
+		Form struct {
+			Settings FormSettings `json:"settings"`
+		} `json:"form"`
+	}
+	_ = json.Unmarshal(clearNull.Body.Bytes(), &clearedNull)
+	if clearedNull.Form.Settings.CustomTheme != nil || strings.Contains(clearNull.Body.String(), "customTheme") {
+		t.Fatalf("expected customTheme nil/omitted after null, got %+v raw=%s", clearedNull.Form.Settings.CustomTheme, clearNull.Body.String())
+	}
+
+	// 9. Archived form returns identical neutral 404 on /f/{slug}/theme.css.
+	if arch := h.do("POST", "/api/forms/write", h.token, `{"op":"form.archive","input":{"form_id":"`+created.Form.ID+`"}}`, nil); arch.Code != 200 {
+		t.Fatalf("archive failed: %d %s", arch.Code, arch.Body)
+	}
+	archCSS := h.do("GET", "/f/branded-form/theme.css", "", "", nil)
+	if archCSS.Code != 404 || archCSS.Body.String() != unknownCSS.Body.String() {
+		t.Fatalf("expected neutral 404 for archived form theme.css, got %d %q", archCSS.Code, archCSS.Body.String())
 	}
 }

@@ -21,10 +21,13 @@ Always ensure the local server is running before running data commands:
 # Inspect dashboard summary and forms
 {{BINARY}} read dashboard --db "{{DB}}" --pretty
 
-# Create a form (with optional custom blocks)
+# Create a form (with optional custom blocks and customTheme overrides)
 {{BINARY}} write form.create '{"title":"Event Signup","slug":"event-signup","theme":"ocean"}' --db "{{DB}}" --pretty
 
-# Publish a form (returns /f/<slug>)
+# Customize a form's appearance (hex colors, optional bg:"transparent", font: sans|plex|serif|mono, radius: sm|md|lg; set customTheme to null or {} to reset)
+{{BINARY}} write form.update '{"form_id":"<id>","settings":{"showProgress":true,"allowEmbed":true,"customTheme":{"bg":"transparent","accent":"#2563eb","font":"plex","radius":"md"}}}' --db "{{DB}}" --pretty
+
+# Publish a form (returns /f/<slug>; embed seamlessly with /f/<slug>?embed=1)
 {{BINARY}} write form.publish '{"form_id":"<id>"}' --db "{{DB}}" --pretty
 
 # Unpublish a form

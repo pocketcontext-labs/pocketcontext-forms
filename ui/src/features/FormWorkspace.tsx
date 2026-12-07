@@ -231,6 +231,7 @@ export function FormWorkspace({
               <ScreenView
                 block={previewBlock}
                 theme={form.theme}
+                customTheme={form.settings.customTheme}
                 logoUrl={form.logo_url}
                 showProgress={form.settings.showProgress}
                 progress={

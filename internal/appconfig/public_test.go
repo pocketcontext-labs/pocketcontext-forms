@@ -36,10 +36,11 @@ func publicAllow() []routepolicytest.Case {
 	}
 	readAllowed := []string{
 		"/", "/bundle/login", "/bundle/login.js", "/api/bundle/auth-mode",
-		"/assets/index-5P1JB3IQ.js", "/api/context/schema", "/api/realtime",
+		"/assets/index-5P1JB3IQ.js", "/assets/ibm-plex-sans-400-latin-BD64o3ke.woff2",
+		"/api/context/schema", "/api/realtime",
 		"/api/forms/portable-backup",
 		"/api/forms/asset/abc123def456789", "/api/forms/export/abc123def456789.csv",
-		"/f/meetup-signup", "/f/meetup-signup/assets/abc123def456789",
+		"/f/meetup-signup", "/f/meetup-signup/theme.css", "/f/meetup-signup/assets/abc123def456789",
 		"/api/forms/public/meetup-signup",
 	}
 	add(true, "GET", append(readAllowed, "/api/drop/sign-in")...)
@@ -67,16 +68,17 @@ func publicAllow() []routepolicytest.Case {
 		"/api/collections/users/records", "/api/collections/_superusers/records",
 		"/oauth/authorize", "/mcp",
 		"/f/", "/f/UPPERCASE", "/f/bad_slug", "/f/a/b", "/f/slug/assets/",
+		"/f/UPPERCASE/theme.css", "/f/bad_slug/theme.css", "/f/demo/other.css", "/f/demo/theme.css/extra", "/f/../theme.css",
 	)
 	add(false, "POST",
 		"/", "/api/context/schema", "/api/bundle/auth-mode", "/api/bundle/reader-code",
 		"/api/collections/forms/records", "/api/collections/users/records",
 		"/api/collections/_superusers/auth-with-password",
 		"/oauth/token", "/oauth/register", "/mcp",
-		"/f/meetup-signup", "/api/forms/public/meetup-signup/delete",
+		"/f/meetup-signup", "/f/meetup-signup/theme.css", "/api/forms/public/meetup-signup/delete",
 	)
-	add(false, "PUT", "/api/forms/write", "/api/context/query", "/api/collections/forms/records/abc123def456789")
-	add(false, "DELETE", "/api/collections/forms/records/abc123def456789", "/api/collections/users/records/abc123def456789")
+	add(false, "PUT", "/api/forms/write", "/api/context/query", "/api/collections/forms/records/abc123def456789", "/f/meetup-signup/theme.css")
+	add(false, "DELETE", "/api/collections/forms/records/abc123def456789", "/api/collections/users/records/abc123def456789", "/f/meetup-signup/theme.css")
 	add(false, "PATCH", "/api/collections/forms/records/abc123def456789", "/api/collections/users/records/abc123def456789")
 	return cases
 }

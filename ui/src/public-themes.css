@@ -1,4 +1,52 @@
-/* Public conversational form themes (data-theme avoids inline styles for strict style-src 'self' CSP) */
+/* Bundled offline Latin subset of IBM Plex Sans (OFL-1.1) for customTheme.font="plex" */
+@font-face {
+  font-family: "IBM Plex Sans";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("./assets/fonts/ibm-plex-sans-400-latin.woff2") format("woff2");
+}
+@font-face {
+  font-family: "IBM Plex Sans";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("./assets/fonts/ibm-plex-sans-700-latin.woff2") format("woff2");
+}
+
+/* Public runner shell reset (scoped strictly to public.html via #public-root) */
+html:has(#public-root),
+body:has(#public-root) {
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+}
+html:has(#public-root) *,
+html:has(#public-root) *::before,
+html:has(#public-root) *::after {
+  box-sizing: border-box;
+}
+#public-root {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+#public-root > .pcf-runner {
+  flex: 1;
+}
+html:has(.pcf-runner--embed),
+body:has(.pcf-runner--embed) {
+  min-height: 0;
+  height: auto;
+}
+#public-root:has(.pcf-runner--embed) {
+  min-height: 0;
+}
+#public-root:has(.pcf-runner--embed) > .pcf-runner {
+  flex: 0 0 auto;
+}
+
+/* Public conversational form themes (data-theme + /f/{slug}/theme.css avoid inline styles for strict style-src 'self' CSP) */
 .pcf-runner {
   --f-bg: #fafaf8;
   --f-text: #1c242b;
@@ -7,6 +55,8 @@
   --f-accent-text: #ffffff;
   --f-field: #ffffff;
   --f-field-border: #d0d7de;
+  --f-font: Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --f-radius: 10px;
 
   position: relative;
   min-height: 100%;
@@ -15,7 +65,7 @@
   flex-direction: column;
   background: var(--f-bg);
   color: var(--f-text);
-  font-family: Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-family: var(--f-font);
   container-type: inline-size;
 }
 
@@ -176,7 +226,7 @@
 .pcf-media img {
   width: 100%;
   height: auto;
-  border-radius: 14px;
+  border-radius: calc(var(--f-radius, 10px) + 4px);
   object-fit: cover;
   display: block;
 }
@@ -246,7 +296,7 @@
 .pcf-textarea,
 .pcf-select {
   width: 100%;
-  border-radius: 10px;
+  border-radius: var(--f-radius, 10px);
   border: 1.5px solid var(--f-field-border);
   background: var(--f-field);
   color: var(--f-text);
@@ -277,11 +327,12 @@
   width: 100%;
   text-align: left;
   padding: 0.75rem 1rem;
-  border-radius: 10px;
+  border-radius: var(--f-radius, 10px);
   border: 1.5px solid var(--f-field-border);
   background: var(--f-field);
   color: var(--f-text);
   font-size: 0.975rem;
+  font-family: inherit;
   cursor: pointer;
   transition: border-color 140ms ease, background-color 140ms ease;
 }
@@ -300,7 +351,7 @@
   justify-content: center;
   width: 24px;
   height: 24px;
-  border-radius: 6px;
+  border-radius: max(4px, calc(var(--f-radius, 10px) - 4px));
   border: 1px solid var(--f-field-border);
   font-size: 0.75rem;
   font-weight: 700;
@@ -328,12 +379,13 @@
   justify-content: center;
   gap: 0.45rem;
   padding: 0.75rem 1.35rem;
-  border-radius: 10px;
+  border-radius: var(--f-radius, 10px);
   border: 0;
   background: var(--f-accent);
   color: var(--f-accent-text);
   font-size: 0.95rem;
   font-weight: 600;
+  font-family: inherit;
   cursor: pointer;
   transition: opacity 140ms ease, transform 100ms ease;
 }
@@ -347,12 +399,13 @@
 
 .pcf-back {
   padding: 0.7rem 1rem;
-  border-radius: 10px;
+  border-radius: var(--f-radius, 10px);
   border: 1px solid var(--f-field-border);
   background: transparent;
   color: var(--f-muted);
   font-size: 0.9rem;
   font-weight: 500;
+  font-family: inherit;
   cursor: pointer;
 }
 .pcf-back:hover {
@@ -368,11 +421,32 @@
 .pcf-error {
   margin-top: 0.85rem;
   padding: 0.6rem 0.85rem;
-  border-radius: 8px;
+  border-radius: max(6px, calc(var(--f-radius, 10px) - 2px));
   background: color-mix(in srgb, #dc2626 14%, transparent);
   color: #dc2626;
   font-size: 0.875rem;
   font-weight: 500;
+}
+
+/* Seamless iframe embed mode (?embed=1) */
+.pcf-runner--embed {
+  min-height: 0;
+}
+.pcf-runner--embed .pcf-logo {
+  padding: 1rem 1.25rem 0;
+}
+.pcf-runner--embed .pcf-main {
+  padding: 1.25rem 1.25rem 1.5rem;
+  align-items: flex-start;
+}
+.pcf-runner--embed .pcf-main--full {
+  padding: 0;
+}
+.pcf-runner--embed .pcf-layout--full {
+  min-height: 0;
+}
+.pcf-runner--embed .pcf-layout--full .pcf-content {
+  padding: 1.75rem clamp(1.25rem, 4vw, 2.5rem);
 }
 
 .pcf-preview-banner {

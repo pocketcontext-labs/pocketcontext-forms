@@ -161,12 +161,51 @@ func registerPublicRoutes(e *core.ServeEvent, uiFS fs.FS) {
 		re.Response.Header().Set("Content-Type", "text/html; charset=utf-8")
 		re.Response.WriteHeader(status)
 		if re.Request.Method != http.MethodHead {
+			if status == http.StatusOK {
+				linkTag := `<link rel="stylesheet" href="/f/` + slug + `/theme.css">`
+				html := string(data)
+				if idx := strings.Index(strings.ToLower(html), "</head>"); idx >= 0 {
+					data = []byte(html[:idx] + "    " + linkTag + "\n  " + html[idx:])
+				}
+			}
 			_, _ = re.Response.Write(data)
 		}
 		return nil
 	}
 	e.Router.GET("/f/{slug}", servePublicPage)
 	e.Router.HEAD("/f/{slug}", servePublicPage)
+
+	// Public form theme stylesheet: GET/HEAD /f/{slug}/theme.css
+	servePublicThemeCSS := func(re *core.RequestEvent) error {
+		setPublicJSONHeaders(re.Response)
+		if !guard.ipRead.allow(clientIP(re.Request)) {
+			return re.Error(http.StatusTooManyRequests, "Too many requests.", nil)
+		}
+		slug := strings.TrimSpace(re.Request.PathValue("slug"))
+		if ValidateSlug(slug) != nil {
+			if !guard.badSlug.Allow() {
+				return re.Error(http.StatusTooManyRequests, "Too many requests.", nil)
+			}
+			return re.NotFoundError("This form is not open.", nil)
+		}
+		form, err := findPublishedFormBySlug(re.App, slug)
+		if err != nil {
+			if !guard.badSlug.Allow() {
+				return re.Error(http.StatusTooManyRequests, "Too many requests.", nil)
+			}
+			return re.NotFoundError("This form is not open.", nil)
+		}
+		settings := ParseFormSettings(form.GetString("settings_json"))
+		css := ThemeCSS(form.GetString("theme"), settings.CustomTheme)
+		re.Response.Header().Set("Content-Type", "text/css; charset=utf-8")
+		re.Response.WriteHeader(http.StatusOK)
+		if re.Request.Method != http.MethodHead {
+			_, _ = re.Response.Write([]byte(css))
+		}
+		return nil
+	}
+	e.Router.GET("/f/{slug}/theme.css", servePublicThemeCSS)
+	e.Router.HEAD("/f/{slug}/theme.css", servePublicThemeCSS)
 
 	// Public form definition JSON: GET /api/forms/public/{slug}
 	e.Router.GET("/api/forms/public/{slug}", func(re *core.RequestEvent) error {
@@ -201,6 +240,12 @@ func registerPublicRoutes(e *core.ServeEvent, uiFS fs.FS) {
 			logoURL = "/f/" + slug + "/assets/" + aid
 		}
 		settings := ParseFormSettings(form.GetString("settings_json"))
+		pubSettings := map[string]any{
+			"showProgress": settings.ShowProgress,
+		}
+		if settings.CustomTheme != nil {
+			pubSettings["customTheme"] = settings.CustomTheme
+		}
 		return re.JSON(http.StatusOK, map[string]any{
 			"form": map[string]any{
 				"id":       form.Id,
@@ -208,9 +253,7 @@ func registerPublicRoutes(e *core.ServeEvent, uiFS fs.FS) {
 				"slug":     slug,
 				"theme":    form.GetString("theme"),
 				"logo_url": logoURL,
-				"settings": map[string]any{
-					"showProgress": settings.ShowProgress,
-				},
+				"settings": pubSettings,
 			},
 			"blocks": blockList,
 		})

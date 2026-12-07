@@ -519,6 +519,13 @@ func execWriteOp(app core.App, op string, input map[string]any, actor, reportedA
 			if v, ok := sMap["allowEmbed"].(bool); ok {
 				settings.AllowEmbed = v
 			}
+			if rawCT, exists := sMap["customTheme"]; exists {
+				ct, err := ParseCustomThemeInput(rawCT)
+				if err != nil {
+					return nil, badReq(err.Error())
+				}
+				settings.CustomTheme = ct
+			}
 		}
 		settingsBytes, _ := json.Marshal(settings)
 
@@ -639,6 +646,13 @@ func execWriteOp(app core.App, op string, input map[string]any, actor, reportedA
 			}
 			if v, ok := sMap["allowEmbed"].(bool); ok {
 				cur.AllowEmbed = v
+			}
+			if rawCT, exists := sMap["customTheme"]; exists {
+				ct, err := ParseCustomThemeInput(rawCT)
+				if err != nil {
+					return nil, badReq(err.Error())
+				}
+				cur.CustomTheme = ct
 			}
 			b, _ := json.Marshal(cur)
 			form.Set("settings_json", string(b))

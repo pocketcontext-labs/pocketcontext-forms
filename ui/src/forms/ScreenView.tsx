@@ -1,16 +1,19 @@
-import { useEffect, useRef } from "react";
+import type { CSSProperties } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { Button } from "@ui-sdk/react/button";
 import { Radio, RadioGroup } from "@ui-sdk/react/radio";
 import { Checkbox, CheckboxGroup } from "@ui-sdk/react/checkbox";
 import { Progress, ProgressIndicator, ProgressTrack } from "@ui-sdk/react/progress";
-import type { AnswerValue, BlockRecord, ThemeId } from "./types";
-import { isQuestionBlock } from "./types";
+import type { AnswerValue, BlockRecord, CustomTheme, ThemeId } from "./types";
+import { customThemeToCSSVars, isQuestionBlock } from "./types";
 
 const CHOICE_KEYS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 
 export interface ScreenViewProps {
   block: BlockRecord;
   theme: ThemeId;
+  customTheme?: CustomTheme;
+  embed?: boolean;
   logoUrl?: string;
   showProgress?: boolean;
   progress?: number;
@@ -29,6 +32,8 @@ export interface ScreenViewProps {
 export function ScreenView({
   block,
   theme,
+  customTheme,
+  embed = false,
   logoUrl,
   showProgress = true,
   progress = 0,
@@ -304,14 +309,21 @@ export function ScreenView({
     </div>
   );
 
+  const customStyle = useMemo(
+    () => customThemeToCSSVars(customTheme) as CSSProperties | undefined,
+    [customTheme],
+  );
+
   const layoutCls = isFullBleed
     ? "pcf-layout pcf-layout--full"
     : isSplit
       ? "pcf-layout pcf-layout--split"
       : "pcf-layout";
 
+  const runnerCls = embed ? "pcf-runner pcf-runner--embed" : "pcf-runner";
+
   return (
-    <div className="pcf-runner" data-theme={theme}>
+    <div className={runnerCls} data-theme={theme} style={customStyle}>
       {showProgress && (totalQuestions ?? 0) > 0 && (
         <Progress
           value={progress}

@@ -26,9 +26,25 @@ export type ImageSide = "none" | "left" | "right" | "full-left" | "full-right";
 
 export type AnswerValue = string | number | boolean | string[] | null | undefined;
 
+export type CustomThemeFont = "" | "sans" | "plex" | "serif" | "mono";
+export type CustomThemeRadius = "" | "sm" | "md" | "lg";
+
+export interface CustomTheme {
+  bg?: string;
+  text?: string;
+  muted?: string;
+  accent?: string;
+  accentText?: string;
+  field?: string;
+  fieldBorder?: string;
+  font?: CustomThemeFont;
+  radius?: CustomThemeRadius;
+}
+
 export interface FormSettings {
   showProgress: boolean;
   allowEmbed: boolean;
+  customTheme?: CustomTheme;
 }
 
 export interface FormRecord {
@@ -117,21 +133,84 @@ export interface ThemeMeta {
   id: ThemeId;
   label: string;
   bg: string;
+  text: string;
+  muted: string;
   accent: string;
+  accentText: string;
+  field: string;
+  fieldBorder: string;
   dark: boolean;
 }
 
 export const THEMES: ThemeMeta[] = [
-  { id: "paper", label: "Paper", bg: "#fafaf8", accent: "#275d45", dark: false },
-  { id: "ink", label: "Ink", bg: "#12161b", accent: "#6ee7b7", dark: true },
-  { id: "sunshine", label: "Sunshine", bg: "#fffbeb", accent: "#d97706", dark: false },
-  { id: "ocean", label: "Ocean", bg: "#0f2537", accent: "#38bdf8", dark: true },
-  { id: "coral", label: "Coral", bg: "#2b1819", accent: "#fb7185", dark: true },
-  { id: "forest", label: "Forest", bg: "#13251e", accent: "#4ade80", dark: true },
-  { id: "lavender", label: "Lavender", bg: "#1f1b2e", accent: "#a78bfa", dark: true },
-  { id: "dawn", label: "Dawn", bg: "#fdf5f2", accent: "#c2410c", dark: false },
-  { id: "mist", label: "Mist", bg: "#f1f5f9", accent: "#2563eb", dark: false },
+  { id: "paper", label: "Paper", bg: "#fafaf8", text: "#1c242b", muted: "#5b6670", accent: "#275d45", accentText: "#ffffff", field: "#ffffff", fieldBorder: "#d0d7de", dark: false },
+  { id: "ink", label: "Ink", bg: "#12161b", text: "#f3f6f9", muted: "#98a4b0", accent: "#6ee7b7", accentText: "#0c1712", field: "#1b222a", fieldBorder: "#313c47", dark: true },
+  { id: "sunshine", label: "Sunshine", bg: "#fffbeb", text: "#2c2414", muted: "#786544", accent: "#d97706", accentText: "#ffffff", field: "#ffffff", fieldBorder: "#ecd9a8", dark: false },
+  { id: "ocean", label: "Ocean", bg: "#0f2537", text: "#f0f7fc", muted: "#96b8d1", accent: "#38bdf8", accentText: "#082032", field: "#16334a", fieldBorder: "#2a5373", dark: true },
+  { id: "coral", label: "Coral", bg: "#2b1819", text: "#fff2f0", muted: "#d9a7a0", accent: "#fb7185", accentText: "#2a0c10", field: "#3b2223", fieldBorder: "#5e383a", dark: true },
+  { id: "forest", label: "Forest", bg: "#13251e", text: "#eff7f3", muted: "#98b8aa", accent: "#4ade80", accentText: "#0b1f14", field: "#1b342a", fieldBorder: "#2e5445", dark: true },
+  { id: "lavender", label: "Lavender", bg: "#1f1b2e", text: "#f4f2fc", muted: "#b0a6cf", accent: "#a78bfa", accentText: "#161124", field: "#2b2640", fieldBorder: "#443d63", dark: true },
+  { id: "dawn", label: "Dawn", bg: "#fdf5f2", text: "#2d1f1c", muted: "#7a5f58", accent: "#c2410c", accentText: "#ffffff", field: "#ffffff", fieldBorder: "#e8cfc7", dark: false },
+  { id: "mist", label: "Mist", bg: "#f1f5f9", text: "#1e293b", muted: "#64748b", accent: "#2563eb", accentText: "#ffffff", field: "#ffffff", fieldBorder: "#cbd5e1", dark: false },
 ];
+
+export const CUSTOM_THEME_FONT_STACKS: Record<Exclude<CustomThemeFont, "">, string> = {
+  sans: 'Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+  plex: '"IBM Plex Sans", ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+  serif: 'ui-serif, Georgia, Cambria, "Times New Roman", Times, serif',
+  mono: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace',
+};
+
+export const CUSTOM_THEME_RADIUS_VALUES: Record<Exclude<CustomThemeRadius, "">, string> = {
+  sm: "6px",
+  md: "10px",
+  lg: "16px",
+};
+
+const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+
+export function isValidHexColor(value: string): boolean {
+  return HEX_COLOR_RE.test(value.trim());
+}
+
+export function cleanCustomTheme(ct?: CustomTheme | null): CustomTheme | undefined {
+  if (!ct) return undefined;
+  const out: CustomTheme = {};
+  if (ct.bg) {
+    const v = ct.bg.trim().toLowerCase();
+    if (v === "transparent" || HEX_COLOR_RE.test(v)) out.bg = v;
+  }
+  const colorKeys = ["text", "muted", "accent", "accentText", "field", "fieldBorder"] as const;
+  for (const key of colorKeys) {
+    const raw = ct[key];
+    if (raw && HEX_COLOR_RE.test(raw.trim())) {
+      out[key] = raw.trim().toLowerCase();
+    }
+  }
+  if (ct.font && ct.font in CUSTOM_THEME_FONT_STACKS) {
+    out.font = ct.font;
+  }
+  if (ct.radius && ct.radius in CUSTOM_THEME_RADIUS_VALUES) {
+    out.radius = ct.radius;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+export function customThemeToCSSVars(ct?: CustomTheme | null): Record<string, string> | undefined {
+  const cleaned = cleanCustomTheme(ct);
+  if (!cleaned) return undefined;
+  const vars: Record<string, string> = {};
+  if (cleaned.bg) vars["--f-bg"] = cleaned.bg;
+  if (cleaned.text) vars["--f-text"] = cleaned.text;
+  if (cleaned.muted) vars["--f-muted"] = cleaned.muted;
+  if (cleaned.accent) vars["--f-accent"] = cleaned.accent;
+  if (cleaned.accentText) vars["--f-accent-text"] = cleaned.accentText;
+  if (cleaned.field) vars["--f-field"] = cleaned.field;
+  if (cleaned.fieldBorder) vars["--f-field-border"] = cleaned.fieldBorder;
+  if (cleaned.font) vars["--f-font"] = CUSTOM_THEME_FONT_STACKS[cleaned.font];
+  if (cleaned.radius) vars["--f-radius"] = CUSTOM_THEME_RADIUS_VALUES[cleaned.radius];
+  return Object.keys(vars).length > 0 ? vars : undefined;
+}
 
 export const BLOCK_TYPE_LABELS: Record<BlockType, string> = {
   welcome: "Welcome screen",

@@ -6,7 +6,7 @@ import "./public-themes.css";
 import { StrictMode, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ScreenView } from "./forms/ScreenView";
-import type { AnswerValue, BlockRecord, ThemeId } from "./forms/types";
+import type { AnswerValue, BlockRecord, CustomTheme, ThemeId } from "./forms/types";
 import { isQuestionBlock, validateAnswerClient } from "./forms/types";
 
 interface PublicFormPayload {
@@ -16,7 +16,7 @@ interface PublicFormPayload {
     slug: string;
     theme: ThemeId;
     logo_url: string;
-    settings: { showProgress: boolean };
+    settings: { showProgress: boolean; customTheme?: CustomTheme };
   };
   blocks: BlockRecord[];
 }
@@ -26,8 +26,13 @@ function slugFromPath(): string {
   return m ? m[1] : "";
 }
 
+function isEmbedMode(): boolean {
+  return new URLSearchParams(window.location.search).get("embed") === "1";
+}
+
 function PublicFormApp() {
   const slug = useMemo(() => slugFromPath(), []);
+  const embed = useMemo(() => isEmbedMode(), []);
   const [data, setData] = useState<PublicFormPayload | null | undefined>(undefined);
   const [index, setIndex] = useState(0);
   const [answers, setAnswers] = useState<Record<string, AnswerValue>>({});
@@ -35,6 +40,45 @@ function PublicFormApp() {
   const [busy, setBusy] = useState(false);
   const [response, setResponse] = useState<{ id: string; token: string } | null>(null);
   const honeypotRef = useRef<HTMLInputElement | null>(null);
+  const lastPostedHeightRef = useRef(-1);
+
+  // Optional auto-resize notification for embedded iframes (?embed=1).
+  // Emits layout height only (integer px); never sends answers or PII.
+  useEffect(() => {
+    if (!embed || !slug || window.parent === window) return;
+    const rootEl = document.getElementById("public-root");
+    if (!rootEl) return;
+
+    let rafId = 0;
+    const publishHeight = () => {
+      rafId = 0;
+      const target = rootEl.querySelector<HTMLElement>(".pcf-runner") || rootEl;
+      const height = Math.ceil(target.getBoundingClientRect().height);
+      if (height > 0 && height !== lastPostedHeightRef.current) {
+        lastPostedHeightRef.current = height;
+        window.parent.postMessage(
+          { type: "pocketcontext-forms:resize", slug, height },
+          "*",
+        );
+      }
+    };
+    const schedule = () => {
+      if (rafId) cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(publishHeight);
+    };
+
+    schedule();
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(schedule) : null;
+    if (ro) {
+      ro.observe(rootEl);
+    }
+    window.addEventListener("resize", schedule);
+    return () => {
+      if (rafId) cancelAnimationFrame(rafId);
+      ro?.disconnect();
+      window.removeEventListener("resize", schedule);
+    };
+  }, [embed, slug, data, index]);
 
   useEffect(() => {
     if (!slug) {
@@ -65,9 +109,11 @@ function PublicFormApp() {
     };
   }, [slug]);
 
+  const runnerCls = embed ? "pcf-runner pcf-runner--embed" : "pcf-runner";
+
   if (data === undefined) {
     return (
-      <div className="pcf-runner" data-theme="paper">
+      <div className={runnerCls}>
         <main className="pcf-main">
           <div className="pcf-layout">
             <p className="pcf-desc">Loading form…</p>
@@ -79,7 +125,7 @@ function PublicFormApp() {
 
   if (data === null) {
     return (
-      <div className="pcf-runner" data-theme="paper">
+      <div className={runnerCls}>
         <main className="pcf-main">
           <div className="pcf-layout">
             <h1 className="pcf-title">This form isn’t open</h1>
@@ -201,6 +247,7 @@ function PublicFormApp() {
       <ScreenView
         block={block}
         theme={form.theme}
+        embed={embed}
         logoUrl={form.logo_url}
         showProgress={form.settings.showProgress !== false}
         progress={progress}
