@@ -108,7 +108,7 @@ export function FormWorkspace({
           </span>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2 flex-wrap">
           <span className="text-xs text-[var(--pc-text-muted)]" role="status">
             {saveState === "saving"
               ? "Saving…"
@@ -217,7 +217,7 @@ export function FormWorkspace({
       {/* Interactive full-flow owner preview modal */}
       <Dialog open={previewOpen} onOpenChange={setPreviewOpen}>
         <DialogBackdrop className="pc-dialog-backdrop" />
-        <DialogContent className="fixed inset-4 md:inset-8 z-[61] bg-[var(--pc-surface)] rounded-2xl border border-[var(--pc-border)] overflow-hidden flex flex-col shadow-2xl">
+        <DialogContent className="pc-preview-dialog">
           <div className="flex items-center justify-between px-4 py-2.5 border-b border-[var(--pc-border)] bg-[var(--pc-surface)]">
             <DialogTitle className="text-sm font-semibold">
               Preview — {form.title}

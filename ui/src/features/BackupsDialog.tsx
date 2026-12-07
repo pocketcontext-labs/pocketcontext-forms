@@ -95,8 +95,8 @@ export function BackupsDialog({
           </DialogClose>
         </div>
 
-        <div className="pc-card p-4 flex items-center justify-between gap-3 bg-[var(--pc-surface-subtle)]/50">
-          <div>
+        <div className="pc-card p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[var(--pc-surface-subtle)]/50">
+          <div className="min-w-0">
             <div className="text-sm font-medium">Portable backup (.zip)</div>
             <div className="text-xs text-[var(--pc-text-muted)]">
               Restorable via CLI <code>pocketcontext-forms restore</code> or Drop.
@@ -105,6 +105,7 @@ export function BackupsDialog({
           <Button
             variant="primary"
             size="sm"
+            className="self-start sm:self-auto"
             disabled={busy}
             onClick={() => void handleDownloadPortable()}
           >

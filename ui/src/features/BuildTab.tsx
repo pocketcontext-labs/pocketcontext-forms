@@ -315,7 +315,7 @@ export function BuildTab({
                 setPreviewAnswer(undefined);
               }
             }}
-            className="space-y-2.5"
+            className="pc-acc space-y-2.5"
           >
             {blocks.map((block, index) => (
               <AccordionItem key={block.id} value={block.id} className="pc-acc-item">
@@ -327,7 +327,10 @@ export function BuildTab({
                     <span className="truncate flex-1">
                       {block.title || BLOCK_TYPE_LABELS[block.type]}
                     </span>
-                    <ChevronDown size={15} className="text-[var(--pc-text-muted)] shrink-0" />
+                    <ChevronDown
+                      size={15}
+                      className="pc-acc-chevron text-[var(--pc-text-muted)] shrink-0"
+                    />
                   </AccordionTrigger>
                   <div className="flex items-center gap-0.5 shrink-0">
                     <Button

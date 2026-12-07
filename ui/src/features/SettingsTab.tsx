@@ -84,8 +84,8 @@ export function SettingsTab({
   };
 
   return (
-    <div className="max-w-2xl space-y-6">
-      <section className="pc-card p-6 space-y-5">
+    <div className="max-w-2xl space-y-5 sm:space-y-6">
+      <section className="pc-card p-4 sm:p-6 space-y-5">
         <h2 className="text-base font-semibold">General</h2>
 
         <label className="block space-y-1.5 text-sm font-medium">
@@ -108,10 +108,10 @@ export function SettingsTab({
           <label className="block text-sm font-medium" htmlFor="form-slug-input">
             Public address
           </label>
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-mono text-[var(--pc-text-muted)] shrink-0">
+          <div className="rounded-lg border border-[var(--pc-border-strong)] bg-[var(--pc-surface)] overflow-hidden focus-within:border-[var(--pc-accent)] focus-within:ring-2 focus-within:ring-[var(--pc-accent)]/25">
+            <div className="px-3 py-1.5 bg-[var(--pc-surface-subtle)] border-b border-[var(--pc-border)] text-xs font-mono text-[var(--pc-text-muted)] break-all">
               {window.location.origin}/f/
-            </span>
+            </div>
             <input
               id="form-slug-input"
               type="text"
@@ -124,7 +124,7 @@ export function SettingsTab({
                   scheduleUpdate({ slug: next }, 700);
                 }
               }}
-              className="pc-input font-mono text-sm"
+              className="w-full min-w-0 px-3 py-2 bg-transparent text-[var(--pc-text)] font-mono text-sm border-0 focus:outline-none"
             />
           </div>
           {slugError && (
@@ -132,10 +132,10 @@ export function SettingsTab({
           )}
         </div>
 
-        <div className="flex items-center justify-between pt-2 border-t border-[var(--pc-border)]">
-          <div>
+        <div className="flex items-center justify-between gap-4 pt-3 border-t border-[var(--pc-border)]">
+          <div className="min-w-0">
             <div className="text-sm font-medium">Show progress bar</div>
-            <div className="text-xs text-[var(--pc-text-muted)]">
+            <div className="text-xs text-[var(--pc-text-muted)] mt-0.5">
               Displays completion progress across the top of the public form.
             </div>
           </div>
@@ -150,11 +150,15 @@ export function SettingsTab({
           />
         </div>
 
-        <div className="flex items-center justify-between pt-2 border-t border-[var(--pc-border)]">
-          <div>
+        <div className="flex items-center justify-between gap-4 pt-3 border-t border-[var(--pc-border)]">
+          <div className="min-w-0">
             <div className="text-sm font-medium">Allow iframe embedding</div>
-            <div className="text-xs text-[var(--pc-text-muted)]">
-              Permits embedding <code>/f/{form.slug}</code> inside third-party websites.
+            <div className="text-xs text-[var(--pc-text-muted)] mt-0.5">
+              Permits embedding{" "}
+              <code className="break-all rounded bg-[var(--pc-surface-subtle)] px-1 py-0.5">
+                /f/{form.slug}
+              </code>{" "}
+              inside third-party websites.
             </div>
           </div>
           <Switch
@@ -169,12 +173,12 @@ export function SettingsTab({
         </div>
       </section>
 
-      <section className="pc-card p-6 space-y-5">
+      <section className="pc-card p-4 sm:p-6 space-y-5">
         <h2 className="text-base font-semibold">Appearance</h2>
 
-        <div className="space-y-2">
+        <div className="space-y-2.5">
           <div className="text-sm font-medium">Respondent theme</div>
-          <div className="grid grid-cols-3 gap-2.5">
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
             {THEMES.map((t) => {
               const active = form.theme === t.id;
               return (
@@ -205,14 +209,14 @@ export function SettingsTab({
         </div>
 
         <div className="pt-3 border-t border-[var(--pc-border)] space-y-3">
-          <div className="flex items-center justify-between">
-            <div>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0">
               <div className="text-sm font-medium">Form logo</div>
-              <div className="text-xs text-[var(--pc-text-muted)]">
+              <div className="text-xs text-[var(--pc-text-muted)] mt-0.5">
                 PNG, JPEG, WebP, or GIF up to 2 MiB. Shown above questions.
               </div>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 shrink-0">
               {form.logo_url && (
                 <Button
                   variant="ghost"
@@ -251,11 +255,15 @@ export function SettingsTab({
         </div>
       </section>
 
-      <section className="pc-card p-6 border-[var(--pc-danger)]/40 space-y-3">
+      <section className="pc-card p-4 sm:p-6 border-[var(--pc-danger)]/40 space-y-3">
         <h2 className="text-base font-semibold text-[var(--pc-danger)]">Archive form</h2>
         <p className="text-sm text-[var(--pc-text-muted)]">
-          Archiving immediately closes <code>/f/{form.slug}</code> and removes this form
-          from your active dashboard while preserving historical responses in your database.
+          Archiving immediately closes{" "}
+          <code className="break-all rounded bg-[var(--pc-surface-subtle)] px-1 py-0.5">
+            /f/{form.slug}
+          </code>{" "}
+          and removes this form from your active dashboard while preserving historical responses in
+          your database.
         </p>
         <Button variant="danger" size="sm" onClick={() => setConfirmOpen(true)}>
           <Archive size={14} />

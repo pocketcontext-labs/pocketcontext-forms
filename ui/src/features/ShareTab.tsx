@@ -34,28 +34,28 @@ export function ShareTab({
   return (
     <div className="max-w-2xl space-y-5">
       {form.status !== "published" && (
-        <div className="pc-card p-5 flex items-center justify-between gap-4 bg-[var(--pc-accent-soft)] border-[var(--pc-accent)]/30">
-          <div className="flex items-start gap-3">
+        <div className="pc-card p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 bg-[var(--pc-accent-soft)] border-[var(--pc-accent)]/30">
+          <div className="flex items-start gap-3 min-w-0">
             <Globe size={18} className="text-[var(--pc-accent)] mt-0.5 shrink-0" />
-            <div>
+            <div className="min-w-0">
               <div className="text-sm font-semibold">This form is currently a draft</div>
               <div className="text-xs text-[var(--pc-text-muted)] mt-0.5">
                 Publish it so respondents can open and submit answers at the link below.
               </div>
             </div>
           </div>
-          <Button variant="primary" size="sm" onClick={() => onPublish()}>
+          <Button variant="primary" size="sm" className="self-start sm:self-auto" onClick={() => onPublish()}>
             Publish now
           </Button>
         </div>
       )}
 
-      <section className="pc-card p-6 space-y-3">
+      <section className="pc-card p-4 sm:p-6 space-y-3">
         <h2 className="text-base font-semibold">Direct link</h2>
         <p className="text-xs text-[var(--pc-text-muted)]">
           Share this URL directly with respondents.
         </p>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2">
           <input
             readOnly
             value={publicUrl}
@@ -63,29 +63,31 @@ export function ShareTab({
             className="pc-input font-mono text-sm"
             onFocus={(e) => e.target.select()}
           />
-          <Button
-            variant="secondary"
-            onClick={() => void copyText(publicUrl, "link")}
-          >
-            {copiedLink ? <Check size={15} /> : <Copy size={15} />}
-            {copiedLink ? "Copied" : "Copy"}
-          </Button>
-          {form.status === "published" && (
-            <a
-              href={publicUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="pc-btn pc-btn--primary"
+          <div className="flex items-center gap-2 shrink-0">
+            <Button
+              variant="secondary"
+              onClick={() => void copyText(publicUrl, "link")}
             >
-              Open
-              <ExternalLink size={14} />
-            </a>
-          )}
+              {copiedLink ? <Check size={15} /> : <Copy size={15} />}
+              {copiedLink ? "Copied" : "Copy"}
+            </Button>
+            {form.status === "published" && (
+              <a
+                href={publicUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="pc-btn pc-btn--primary"
+              >
+                Open
+                <ExternalLink size={14} />
+              </a>
+            )}
+          </div>
         </div>
       </section>
 
-      <section className="pc-card p-6 space-y-3">
-        <div className="flex items-center justify-between">
+      <section className="pc-card p-4 sm:p-6 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-base font-semibold">Embed in a web page</h2>
           {!form.settings.allowEmbed && (
             <span className="pc-chip pc-chip--draft">Embedding disabled in Settings</span>

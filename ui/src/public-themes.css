@@ -395,6 +395,17 @@
 }
 
 /* Preview viewport frames in builder */
+.pcf-frame-mobile,
+.pcf-frame-tablet,
+.pcf-frame-monitor {
+  display: flex;
+  flex-direction: column;
+}
+.pcf-frame-mobile > .pcf-runner,
+.pcf-frame-tablet > .pcf-runner,
+.pcf-frame-monitor > .pcf-runner {
+  flex: 1;
+}
 .pcf-frame-mobile {
   width: 340px;
   aspect-ratio: 9 / 16;

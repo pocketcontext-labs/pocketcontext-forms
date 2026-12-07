@@ -256,7 +256,7 @@ export default function App() {
           <div className="w-8" />
         </header>
 
-        <main className="flex-1 p-5 md:p-8">
+        <main className="flex-1 p-4 sm:p-6 md:p-8 min-w-0">
           {activeFormId ? (
             <FormWorkspace
               formId={activeFormId}

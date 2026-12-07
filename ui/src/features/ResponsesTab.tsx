@@ -97,28 +97,28 @@ export function ResponsesTab({
   return (
     <div className="space-y-5">
       {/* 3 stat cards + drop-off insight */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="pc-card p-5">
-          <div className="text-xs font-medium uppercase tracking-wider text-[var(--pc-text-muted)]">
+      <div className="grid grid-cols-3 gap-2.5 sm:gap-4">
+        <div className="pc-card p-3.5 sm:p-5">
+          <div className="text-[11px] sm:text-xs font-medium uppercase tracking-wider text-[var(--pc-text-muted)]">
             Started
           </div>
-          <div className="text-3xl font-semibold mt-1.5 tabular-nums">
+          <div className="text-2xl sm:text-3xl font-semibold mt-1 sm:mt-1.5 tabular-nums">
             {stats.started}
           </div>
         </div>
-        <div className="pc-card p-5">
-          <div className="text-xs font-medium uppercase tracking-wider text-[var(--pc-text-muted)]">
+        <div className="pc-card p-3.5 sm:p-5">
+          <div className="text-[11px] sm:text-xs font-medium uppercase tracking-wider text-[var(--pc-text-muted)]">
             Completed
           </div>
-          <div className="text-3xl font-semibold mt-1.5 tabular-nums">
+          <div className="text-2xl sm:text-3xl font-semibold mt-1 sm:mt-1.5 tabular-nums">
             {stats.completed}
           </div>
         </div>
-        <div className="pc-card p-5">
-          <div className="text-xs font-medium uppercase tracking-wider text-[var(--pc-text-muted)]">
+        <div className="pc-card p-3.5 sm:p-5">
+          <div className="text-[11px] sm:text-xs font-medium uppercase tracking-wider text-[var(--pc-text-muted)]">
             Completion
           </div>
-          <div className="text-3xl font-semibold mt-1.5 tabular-nums">
+          <div className="text-2xl sm:text-3xl font-semibold mt-1 sm:mt-1.5 tabular-nums">
             {stats.completion_rate}%
           </div>
           {stats.top_dropoff_block_title && (stats.top_dropoff_count ?? 0) > 0 && (
@@ -130,25 +130,26 @@ export function ResponsesTab({
       </div>
 
       {/* Controls */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3 flex-wrap">
-          <div className="relative w-64">
-            <Search
-              size={15}
-              className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--pc-text-muted)] pointer-events-none"
-            />
-            <input
-              type="search"
-              placeholder="Filter answers…"
-              value={search}
-              onChange={(e) => {
-                setSearch(e.target.value);
-                setOffset(0);
-              }}
-              className="pc-input pl-9"
-            />
-          </div>
-          <label className="inline-flex items-center gap-2 text-sm cursor-pointer">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div className="relative w-full sm:w-64">
+          <Search
+            size={15}
+            className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--pc-text-muted)] pointer-events-none"
+          />
+          <input
+            type="search"
+            placeholder="Filter answers…"
+            value={search}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setOffset(0);
+            }}
+            className="pc-input pl-9"
+          />
+        </div>
+
+        <div className="flex items-center justify-between sm:justify-end gap-3 flex-wrap">
+          <label className="inline-flex items-center gap-2.5 text-sm cursor-pointer">
             <Switch
               checked={includeUnfinished}
               aria-label="Include unfinished responses"
@@ -161,17 +162,17 @@ export function ResponsesTab({
               Include unfinished
             </span>
           </label>
-        </div>
 
-        <Button
-          variant="secondary"
-          size="sm"
-          disabled={total === 0}
-          onClick={() => void handleExportCSV()}
-        >
-          <Download size={14} />
-          Export CSV
-        </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={total === 0}
+            onClick={() => void handleExportCSV()}
+          >
+            <Download size={14} />
+            Export CSV
+          </Button>
+        </div>
       </div>
 
       {/* Responses Table */}

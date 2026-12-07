@@ -31,40 +31,40 @@ export function HomeView({
       </div>
 
       {/* 3 summary stat cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="pc-card p-5">
-          <div className="text-xs font-medium uppercase tracking-wider text-[var(--pc-text-muted)]">
+      <div className="grid grid-cols-3 gap-2.5 sm:gap-4">
+        <div className="pc-card p-3.5 sm:p-5">
+          <div className="text-[11px] sm:text-xs font-medium uppercase tracking-wider text-[var(--pc-text-muted)]">
             Forms
           </div>
-          <div className="text-3xl font-semibold mt-1.5 tabular-nums">
+          <div className="text-2xl sm:text-3xl font-semibold mt-1 sm:mt-1.5 tabular-nums">
             {summary.forms_count}
           </div>
-          <div className="text-xs text-[var(--pc-text-muted)] mt-1">
+          <div className="text-[11px] sm:text-xs text-[var(--pc-text-muted)] mt-1">
             {summary.published_count} published
           </div>
         </div>
 
-        <div className="pc-card p-5">
-          <div className="text-xs font-medium uppercase tracking-wider text-[var(--pc-text-muted)]">
+        <div className="pc-card p-3.5 sm:p-5">
+          <div className="text-[11px] sm:text-xs font-medium uppercase tracking-wider text-[var(--pc-text-muted)]">
             Responses
           </div>
-          <div className="text-3xl font-semibold mt-1.5 tabular-nums">
+          <div className="text-2xl sm:text-3xl font-semibold mt-1 sm:mt-1.5 tabular-nums">
             {summary.completed_count}
           </div>
-          <div className="text-xs text-[var(--pc-text-muted)] mt-1">
+          <div className="text-[11px] sm:text-xs text-[var(--pc-text-muted)] mt-1">
             {summary.unfinished_count} unfinished
           </div>
         </div>
 
-        <div className="pc-card p-5">
-          <div className="text-xs font-medium uppercase tracking-wider text-[var(--pc-text-muted)]">
+        <div className="pc-card p-3.5 sm:p-5">
+          <div className="text-[11px] sm:text-xs font-medium uppercase tracking-wider text-[var(--pc-text-muted)]">
             Completion
           </div>
-          <div className="text-3xl font-semibold mt-1.5 tabular-nums">
+          <div className="text-2xl sm:text-3xl font-semibold mt-1 sm:mt-1.5 tabular-nums">
             {summary.completion_rate}%
           </div>
-          <div className="text-xs text-[var(--pc-text-muted)] mt-1">
-            across {summary.started_count} started
+          <div className="text-[11px] sm:text-xs text-[var(--pc-text-muted)] mt-1">
+            {summary.started_count} started
           </div>
         </div>
       </div>
