@@ -6,7 +6,8 @@ import "./public-themes.css";
 import { StrictMode, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ScreenView } from "./forms/ScreenView";
-import type { AnswerValue, BlockRecord, CustomTheme, ThemeId } from "./forms/types";
+import { ClassicFormView } from "./forms/ClassicFormView";
+import type { AnswerValue, BlockRecord, CustomTheme, FormLayout, ThemeId } from "./forms/types";
 import { isQuestionBlock, validateAnswerClient } from "./forms/types";
 
 interface PublicFormPayload {
@@ -16,7 +17,7 @@ interface PublicFormPayload {
     slug: string;
     theme: ThemeId;
     logo_url: string;
-    settings: { showProgress: boolean; customTheme?: CustomTheme };
+    settings: { showProgress: boolean; layout?: FormLayout; customTheme?: CustomTheme };
   };
   blocks: BlockRecord[];
 }
@@ -30,13 +31,22 @@ function isEmbedMode(): boolean {
   return new URLSearchParams(window.location.search).get("embed") === "1";
 }
 
+function layoutOverrideFromSearch(): FormLayout | null {
+  const v = new URLSearchParams(window.location.search).get("layout");
+  if (v === "classic" || v === "conversational") return v;
+  return null;
+}
+
 function PublicFormApp() {
   const slug = useMemo(() => slugFromPath(), []);
   const embed = useMemo(() => isEmbedMode(), []);
+  const layoutOverride = useMemo(() => layoutOverrideFromSearch(), []);
   const [data, setData] = useState<PublicFormPayload | null | undefined>(undefined);
   const [index, setIndex] = useState(0);
   const [answers, setAnswers] = useState<Record<string, AnswerValue>>({});
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [submitted, setSubmitted] = useState(false);
   const [busy, setBusy] = useState(false);
   const [response, setResponse] = useState<{ id: string; token: string } | null>(null);
   const honeypotRef = useRef<HTMLInputElement | null>(null);
@@ -78,7 +88,7 @@ function PublicFormApp() {
       ro?.disconnect();
       window.removeEventListener("resize", schedule);
     };
-  }, [embed, slug, data, index]);
+  }, [embed, slug, data, index, submitted, fieldErrors, error]);
 
   useEffect(() => {
     if (!slug) {
@@ -139,6 +149,8 @@ function PublicFormApp() {
   }
 
   const { form, blocks } = data;
+  const activeLayout: FormLayout =
+    layoutOverride || form.settings.layout || "conversational";
   const block = blocks[index];
   const questions = blocks.filter((b) => isQuestionBlock(b.type));
   const answeredCount = questions.filter((q) => {
@@ -218,6 +230,97 @@ function PublicFormApp() {
     } finally {
       setBusy(false);
     }
+  }
+
+  async function handleClassicSubmit() {
+    if (busy) return;
+    const nextFieldErrors: Record<string, string> = {};
+    for (const q of questions) {
+      const problem = validateAnswerClient(q, answers[q.id]);
+      if (problem) {
+        nextFieldErrors[q.id] = problem;
+      }
+    }
+    if (Object.keys(nextFieldErrors).length > 0) {
+      setFieldErrors(nextFieldErrors);
+      setError("Please check the highlighted fields before submitting.");
+      return;
+    }
+    setFieldErrors({});
+    setError(null);
+    setBusy(true);
+    try {
+      const r = await ensureStarted();
+      const hp = honeypotRef.current?.value || "";
+      const payloadAnswers: Record<string, AnswerValue> = {};
+      for (const q of questions) {
+        payloadAnswers[q.id] = answers[q.id] ?? null;
+      }
+      const res = await fetch(
+        `/api/forms/public/${encodeURIComponent(form.slug)}/answer`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-Forms-Response-Token": r.token,
+          },
+          body: JSON.stringify({
+            response_id: r.id,
+            answers: payloadAnswers,
+            complete: true,
+            _hp: hp,
+          }),
+        },
+      );
+      if (!res.ok) {
+        const msg = await res.json().catch(() => ({}));
+        throw new Error(msg.message || "Could not submit your response.");
+      }
+      setSubmitted(true);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not submit your response.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (activeLayout === "classic") {
+    return (
+      <>
+        <input
+          ref={honeypotRef}
+          type="text"
+          name="website_url"
+          tabIndex={-1}
+          autoComplete="off"
+          aria-hidden="true"
+          className="pcf-honeypot"
+        />
+        <ClassicFormView
+          title={form.title}
+          blocks={blocks}
+          theme={form.theme}
+          embed={embed}
+          logoUrl={form.logo_url}
+          answers={answers}
+          onChange={(blockId, val) => {
+            setError(null);
+            setFieldErrors((prev) => {
+              if (!prev[blockId]) return prev;
+              const copy = { ...prev };
+              delete copy[blockId];
+              return copy;
+            });
+            setAnswers((prev) => ({ ...prev, [blockId]: val }));
+          }}
+          onSubmit={handleClassicSubmit}
+          fieldErrors={fieldErrors}
+          formError={error}
+          submitted={submitted}
+          busy={busy}
+        />
+      </>
+    );
   }
 
   if (!block) {

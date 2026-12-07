@@ -83,11 +83,10 @@ export function BackupsDialog({
         <div className="flex items-start justify-between gap-3">
           <div>
             <DialogTitle className="text-lg font-semibold">
-              Backups & portability
+              Backups
             </DialogTitle>
             <DialogDescription className="text-xs text-[var(--pc-text-muted)] mt-0.5">
-              Download a universal <code>drop-backup/v1</code> ZIP containing your forms,
-              responses, and uploaded images.
+              Download a full copy of your forms, responses, and uploaded images anytime.
             </DialogDescription>
           </div>
           <DialogClose className="pc-btn pc-btn--ghost pc-btn--icon" aria-label="Close">
@@ -97,9 +96,9 @@ export function BackupsDialog({
 
         <div className="pc-card p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[var(--pc-surface-subtle)]/50">
           <div className="min-w-0">
-            <div className="text-sm font-medium">Portable backup (.zip)</div>
+            <div className="text-sm font-medium">Full backup (.zip)</div>
             <div className="text-xs text-[var(--pc-text-muted)]">
-              Restorable via CLI <code>pocketcontext-forms restore</code> or Drop.
+              Save a copy on your computer or move your forms to another host.
             </div>
           </div>
           <Button
@@ -110,7 +109,7 @@ export function BackupsDialog({
             onClick={() => void handleDownloadPortable()}
           >
             <Download size={14} />
-            Download ZIP
+            Download backup
           </Button>
         </div>
 
@@ -119,7 +118,7 @@ export function BackupsDialog({
             <div className="flex items-center justify-between">
               <div className="text-sm font-medium flex items-center gap-1.5">
                 <HardDrive size={15} />
-                Drop workspace copies
+                Saved copies
               </div>
               <Button
                 variant="secondary"
@@ -132,7 +131,7 @@ export function BackupsDialog({
             </div>
             {copies.length === 0 ? (
               <p className="text-xs text-[var(--pc-text-muted)]">
-                No workspace copies saved yet.
+                No copies saved yet.
               </p>
             ) : (
               <ul className="space-y-2 max-h-48 overflow-y-auto">
@@ -142,9 +141,11 @@ export function BackupsDialog({
                     className="flex items-center justify-between gap-2 text-xs p-2.5 rounded-lg border border-[var(--pc-border)]"
                   >
                     <div className="min-w-0">
-                      <div className="font-mono truncate">{c.id}</div>
+                      <div className="font-medium truncate">
+                        {c.note || "Saved copy"}
+                      </div>
                       <div className="text-[var(--pc-text-muted)]">
-                        {c.created_at} · {Math.max(1, Math.round(c.size_bytes / 1024))} KiB
+                        {formatCopyDate(c.created_at)} · {formatCopySize(c.size_bytes)}
                       </div>
                     </div>
                     <Button
@@ -165,4 +166,22 @@ export function BackupsDialog({
       </DialogContent>
     </Dialog>
   );
+}
+
+function formatCopyDate(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+function formatCopySize(bytes: number): string {
+  if (bytes >= 1024 * 1024) {
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  }
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
 }

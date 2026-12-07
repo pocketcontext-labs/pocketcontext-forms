@@ -10,6 +10,9 @@ func init() {
 	core.AppMigrations.Register(migrate1810000300FormsSchema, func(app core.App) error {
 		return errors.New("Forms schema rollback requires a deliberate backup restore.")
 	}, "1810000300_forms_schema.js")
+	core.AppMigrations.Register(migrate1810000400FormsSettings, func(app core.App) error {
+		return errors.New("Forms settings rollback requires a deliberate backup restore.")
+	}, "1810000400_forms_settings.js")
 }
 
 func strPtr(s string) *string { return &s }
@@ -164,6 +167,45 @@ func migrate1810000300FormsSchema(app core.App) error {
 		)
 		c.AddIndex("idx_form_idempotency_key", true, "key", "")
 		if err := app.Save(c); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func migrate1810000400FormsSettings(app core.App) error {
+	if _, err := app.FindCollectionByNameOrId("forms_settings"); err != nil {
+		c := core.NewBaseCollection("forms_settings")
+		// Owner-managed internal workspace settings (never exposed via generic REST).
+		c.ListRule = nil
+		c.ViewRule = nil
+		c.CreateRule = nil
+		c.UpdateRule = nil
+		c.DeleteRule = nil
+		c.Fields.Add(
+			&core.TextField{Name: "singleton", Required: true, Max: 32},
+			&core.JSONField{Name: "mcp_redirect_exceptions", MaxSize: 65536},
+			&core.NumberField{Name: "revision", OnlyInt: true},
+			&core.AutodateField{Name: "created", OnCreate: true},
+			&core.AutodateField{Name: "updated", OnCreate: true, OnUpdate: true},
+		)
+		c.AddIndex("idx_forms_settings_singleton", true, "singleton", "")
+		if err := app.Save(c); err != nil {
+			return err
+		}
+	}
+
+	col, err := app.FindCollectionByNameOrId("forms_settings")
+	if err != nil {
+		return err
+	}
+	if _, err := app.FindFirstRecordByFilter(col, "singleton = 'settings'"); err != nil {
+		rec := core.NewRecord(col)
+		rec.Set("singleton", "settings")
+		rec.Set("mcp_redirect_exceptions", []string{})
+		rec.Set("revision", 1)
+		if err := app.Save(rec); err != nil {
 			return err
 		}
 	}

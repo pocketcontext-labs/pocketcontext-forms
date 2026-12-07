@@ -388,7 +388,7 @@ export function BuildTab({
                   <label className="block space-y-1 text-xs font-medium">
                     <span>Supporting text</span>
                     <textarea
-                      rows={2}
+                      rows={3}
                       maxLength={1000}
                       value={block.description}
                       onChange={(e) =>

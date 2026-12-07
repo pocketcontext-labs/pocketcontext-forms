@@ -234,6 +234,33 @@ export function SettingsTab({
           )}
         </div>
 
+        <div className="flex flex-wrap items-center justify-between gap-4 pt-3 border-t border-[var(--pc-border)]">
+          <div className="min-w-0">
+            <div className="text-sm font-medium">Form layout</div>
+            <div className="text-xs text-[var(--pc-text-muted)] mt-0.5">
+              Show one question per step or display every field in one step.
+            </div>
+          </div>
+          <SegmentedControl
+            aria-label="Form layout"
+            value={form.settings.layout || "conversational"}
+            onValueChange={(val) => {
+              if (val !== "conversational" && val !== "classic") return;
+              void persistUpdate({
+                settings: { ...form.settings, layout: val },
+              });
+            }}
+            className="pc-seg"
+          >
+            <SegmentedControlItem value="conversational" className="pc-seg-item">
+              One at a time
+            </SegmentedControlItem>
+            <SegmentedControlItem value="classic" className="pc-seg-item">
+              All in one step
+            </SegmentedControlItem>
+          </SegmentedControl>
+        </div>
+
         <div className="flex items-center justify-between gap-4 pt-3 border-t border-[var(--pc-border)]">
           <div className="min-w-0">
             <div className="text-sm font-medium">Show progress bar</div>

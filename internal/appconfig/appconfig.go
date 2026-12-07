@@ -70,6 +70,12 @@ var Text = appserver.Text{
 		ConnectionsHTML: `<p>These apps can read, search, query, draft, edit, publish, and archive your forms and read submissions through MCP tools. Revoke access to disconnect an app.</p>`,
 		RequestHTML:     `<p><strong>{{.Name}}</strong> is asking to read, search, query, create, edit, publish, unpublish, and archive forms and inspect responses in this workspace.</p><p>This does not grant server administration, shell, or arbitrary file access.</p>`,
 		SignInHTML:      `If you are not signed in, open your fresh {{.Product}} sign-in link in another tab of this browser, then return here. You can also <a href="/" target="_blank" rel="noopener">open PocketContext Forms</a> and sign in.`,
+		Page: appserver.OAuthPage{
+			CSS:             oauthPageCSS,
+			BrandHTML:       oauthBrandHTML,
+			SignInPath:      "/#/signin",
+			ConnectionsPath: "/#/connect",
+		},
 	},
 	BudgetExhausted: "Request budget exhausted. Retry after the indicated delay.",
 	OTPSubject:      "Log in to PocketContext Forms",
@@ -77,6 +83,36 @@ var Text = appserver.Text{
 	OTPLoginPath:    "/#/login",
 	OTPCodeEmail:    signInCodeEmail,
 }
+
+// The OAuth consent page's strict CSP loads no external images or fonts, so the
+// logo is inline SVG and typography uses system sans-serif matching Forms' UI.
+// No text is under 16px so iOS Safari never zooms on focus.
+const oauthBrandHTML = `<div class="forms-brand"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32" aria-hidden="true"><rect x="2" y="2" width="28" height="28" rx="8" fill="#275d45"/><rect x="8" y="9" width="16" height="2.8" rx="1.4" fill="#ffffff"/><rect x="8" y="14.6" width="11" height="2.8" rx="1.4" fill="#ffffff" opacity="0.85"/><rect x="8" y="20.2" width="7" height="2.8" rx="1.4" fill="#ffffff" opacity="0.7"/><circle cx="22" cy="21.6" r="2.2" fill="#ffffff"/></svg><div><span>PocketContext</span><strong>Forms</strong></div></div>`
+
+const oauthPageCSS = `:root{color-scheme:light}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html{background:#f8f9fa}
+body{margin:0 auto;min-height:100dvh;max-width:420px;padding:36px 24px;display:flex;flex-direction:column;justify-content:center;background:radial-gradient(ellipse at 50% 20%,#275d450d,transparent 65%);color:#43505b;font:16px/1.6 Inter,ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;overflow-wrap:anywhere}
+.forms-brand{display:inline-flex;align-items:center;gap:10px;margin-bottom:28px}
+.forms-brand svg{display:block;flex-shrink:0}
+.forms-brand span{display:block;color:#182026;font:600 16px/1.2 Inter,ui-sans-serif,sans-serif;letter-spacing:-.2px}
+.forms-brand strong{display:block;margin-top:2px;color:#275d45;font:600 12px/1.1 Inter,ui-sans-serif,sans-serif;letter-spacing:.16em;text-transform:uppercase}
+h1{margin:0 0 18px;color:#182026;font:600 28px/1.2 Inter,ui-sans-serif,sans-serif;letter-spacing:-.5px}
+p{margin:0 0 14px}
+p strong{color:#182026;font-weight:600}
+small{display:block;margin:0 0 24px;color:#5c6b77;font-size:16px}
+button,a{font:inherit;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+button{cursor:pointer}
+button:disabled{opacity:.6;cursor:wait}
+a{color:#275d45}
+#approve,#signin{display:block;width:100%;padding:12px 18px;border:0;border-radius:8px;background:#275d45;color:#ffffff;font-weight:550;text-align:center;text-decoration:none}
+#approve:hover,#signin:hover{background:#1f4c38}
+#deny{display:block;margin:8px auto 0;padding:10px 12px;border:0;background:none;color:#5c6b77;text-decoration:underline}
+#message{margin:14px 0;color:#b42318;white-space:pre-wrap}
+#message:empty{display:none}
+#signin+p,#message+p{margin-top:24px;text-align:center}
+button:focus-visible,a:focus-visible{outline:2px solid #275d45;outline-offset:3px}`
 
 // Observe lists the diagnostic labels of the MCP tools and the routes they call.
 var Observe = mcpobserve.Policy{
@@ -147,6 +183,7 @@ func Hooks() appserver.Hooks {
 			bindPublicGuards(app)
 			return formsruntime.Register(app, ctx)
 		},
+		MCPRedirectExceptions: formsruntime.MCPRedirectExceptions,
 	}
 }
 

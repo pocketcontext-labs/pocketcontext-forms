@@ -5,11 +5,15 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
+	"io"
 	"io/fs"
 	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"ganigeorgiev.com/pocketbase/dbx"
@@ -99,7 +103,48 @@ func hashToken(token string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func setPublicPageHeaders(w http.ResponseWriter, allowEmbed bool) {
+var publicUIDevURL atomic.Value // stores validated loopback Vite URL string in --ui-dev mode
+
+// SetUIDevURL enables live Vite public.html proxying for /f/{slug} during
+// explicit --ui-dev development sessions. Production builds leave this empty.
+func SetUIDevURL(raw string) {
+	trimmed := strings.TrimRight(strings.TrimSpace(raw), "/")
+	if trimmed == "" {
+		publicUIDevURL.Store("")
+		return
+	}
+	u, err := url.Parse(trimmed)
+	if err != nil || u.Scheme != "http" || (u.Hostname() != "127.0.0.1" && u.Hostname() != "localhost") || u.Port() == "" {
+		return
+	}
+	publicUIDevURL.Store(fmt.Sprintf("http://127.0.0.1:%s", u.Port()))
+}
+
+func currentUIDevURL() string {
+	v, _ := publicUIDevURL.Load().(string)
+	return v
+}
+
+func fetchDevPublicHTML(baseURL string) ([]byte, error) {
+	client := &http.Client{Timeout: 5 * time.Second}
+	resp, err := client.Get(baseURL + "/public.html")
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("vite /public.html returned HTTP %d", resp.StatusCode)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return nil, err
+	}
+	// Prevent Cloudflare Rocket Loader from rewriting Vite module scripts on dev tunnels.
+	html := strings.ReplaceAll(string(body), "<script type=\"module\"", "<script data-cfasync=\"false\" type=\"module\"")
+	return []byte(html), nil
+}
+
+func setPublicPageHeaders(w http.ResponseWriter, allowEmbed bool, devHost string) {
 	h := w.Header()
 	h.Set("Cache-Control", "no-store")
 	h.Set("Referrer-Policy", "no-referrer")
@@ -108,10 +153,16 @@ func setPublicPageHeaders(w http.ResponseWriter, allowEmbed bool) {
 	frameAncestors := "'self'"
 	if allowEmbed {
 		frameAncestors = "*"
+		h.Del("X-Frame-Options")
 	} else {
 		h.Set("X-Frame-Options", "SAMEORIGIN")
 	}
-	csp := "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors " + frameAncestors
+	var csp string
+	if devHost != "" {
+		csp = "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; img-src 'self' blob:; font-src 'self'; connect-src 'self' wss://" + devHost + " ws://" + devHost + "; base-uri 'none'; form-action 'self'; frame-ancestors " + frameAncestors
+	} else {
+		csp = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors " + frameAncestors
+	}
 	h.Set("Content-Security-Policy", csp)
 }
 
@@ -148,8 +199,19 @@ func registerPublicRoutes(e *core.ServeEvent, uiFS fs.FS) {
 		} else {
 			allowEmbed = ParseFormSettings(form.GetString("settings_json")).AllowEmbed
 		}
-		setPublicPageHeaders(re.Response, allowEmbed)
-		data, err := fs.ReadFile(uiFS, "public.html")
+		devURL := currentUIDevURL()
+		devHost := ""
+		if devURL != "" {
+			devHost = re.Request.Host
+		}
+		setPublicPageHeaders(re.Response, allowEmbed, devHost)
+		var data []byte
+		var err error
+		if devURL != "" {
+			data, err = fetchDevPublicHTML(devURL)
+		} else {
+			data, err = fs.ReadFile(uiFS, "public.html")
+		}
 		if err != nil {
 			re.Response.Header().Set("Content-Type", "text/plain; charset=utf-8")
 			re.Response.WriteHeader(status)
@@ -242,6 +304,7 @@ func registerPublicRoutes(e *core.ServeEvent, uiFS fs.FS) {
 		settings := ParseFormSettings(form.GetString("settings_json"))
 		pubSettings := map[string]any{
 			"showProgress": settings.ShowProgress,
+			"layout":       settings.Layout,
 		}
 		if settings.CustomTheme != nil {
 			pubSettings["customTheme"] = settings.CustomTheme
@@ -357,11 +420,12 @@ func registerPublicRoutes(e *core.ServeEvent, uiFS fs.FS) {
 
 		re.Request.Body = http.MaxBytesReader(re.Response, re.Request.Body, publicAnswerBodyCap)
 		var body struct {
-			ResponseID string `json:"response_id"`
-			BlockID    string `json:"block_id"`
-			Value      any    `json:"value"`
-			Complete   bool   `json:"complete"`
-			Honeypot   string `json:"_hp"`
+			ResponseID string         `json:"response_id"`
+			BlockID    string         `json:"block_id"`
+			Value      any            `json:"value"`
+			Answers    map[string]any `json:"answers"`
+			Complete   bool           `json:"complete"`
+			Honeypot   string         `json:"_hp"`
 		}
 		if err := json.NewDecoder(re.Request.Body).Decode(&body); err != nil {
 			return re.BadRequestError("Invalid JSON body.", err)
@@ -398,7 +462,52 @@ func registerPublicRoutes(e *core.ServeEvent, uiFS fs.FS) {
 		if raw := resp.GetString("answers_json"); raw != "" {
 			_ = json.Unmarshal([]byte(raw), &answers)
 		}
-		if bid := strings.TrimSpace(body.BlockID); bid != "" {
+		if len(body.Answers) > 0 {
+			activeBlocks, err := findActiveBlocks(re.App, form.Id)
+			if err != nil {
+				return re.InternalServerError("Could not load form questions.", err)
+			}
+			byID := make(map[string]*core.Record, len(activeBlocks))
+			for _, b := range activeBlocks {
+				byID[b.Id] = b
+			}
+			for bid, val := range body.Answers {
+				block := byID[strings.TrimSpace(bid)]
+				if block == nil {
+					return re.BadRequestError("Block does not belong to this form.", nil)
+				}
+				cleaned, err := ValidateAnswer(
+					block.GetString("type"),
+					block.GetBool("required"),
+					ParseBlockOptions(block.GetString("options_json")),
+					val,
+				)
+				if err != nil {
+					return re.BadRequestError(err.Error(), nil)
+				}
+				if cleaned == nil {
+					delete(answers, block.Id)
+				} else {
+					answers[block.Id] = cleaned
+				}
+				resp.Set("last_block_id", block.Id)
+			}
+			if body.Complete {
+				for _, block := range activeBlocks {
+					if !IsQuestionBlock(block.GetString("type")) || !block.GetBool("required") {
+						continue
+					}
+					if _, err := ValidateAnswer(
+						block.GetString("type"),
+						true,
+						ParseBlockOptions(block.GetString("options_json")),
+						answers[block.Id],
+					); err != nil {
+						return re.BadRequestError(err.Error(), nil)
+					}
+				}
+			}
+		} else if bid := strings.TrimSpace(body.BlockID); bid != "" {
 			block, err := re.App.FindFirstRecordByFilter(
 				"form_blocks",
 				"id = {:id} && form_id = {:fid} && archived_at = ''",

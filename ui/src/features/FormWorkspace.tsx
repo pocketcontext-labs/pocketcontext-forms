@@ -21,20 +21,35 @@ import { BuildTab } from "./BuildTab";
 import { SettingsTab } from "./SettingsTab";
 import { ShareTab } from "./ShareTab";
 import { ResponsesTab } from "./ResponsesTab";
+import type { FormTab } from "../routes";
 
 export function FormWorkspace({
   formId,
+  tab: controlledTab,
+  onTabChange,
   onBack,
+  onArchived,
   onFormUpdated,
 }: {
   formId: string;
+  tab?: FormTab;
+  onTabChange?: (next: FormTab) => void;
   onBack: () => void;
+  onArchived?: () => void;
   onFormUpdated: () => void;
 }) {
   const [loading, setLoading] = useState(true);
   const [form, setForm] = useState<FormRecord | null>(null);
   const [blocks, setBlocks] = useState<BlockRecord[]>([]);
-  const [tab, setTab] = useState<"build" | "settings" | "share" | "responses">("build");
+  const [uncontrolledTab, setUncontrolledTab] = useState<FormTab>("build");
+  const tab = controlledTab ?? uncontrolledTab;
+  const setTab = (next: FormTab) => {
+    if (onTabChange) {
+      onTabChange(next);
+    } else {
+      setUncontrolledTab(next);
+    }
+  };
   const [saveState, setSaveState] = useState<"saved" | "saving" | "error">("saved");
   const [previewOpen, setPreviewOpen] = useState(false);
   const [previewIdx, setPreviewIdx] = useState(0);
@@ -192,7 +207,11 @@ export function FormWorkspace({
             }}
             onArchived={() => {
               onFormUpdated();
-              onBack();
+              if (onArchived) {
+                onArchived();
+              } else {
+                onBack();
+              }
             }}
             onSaveStatus={setSaveState}
           />

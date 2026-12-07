@@ -219,18 +219,22 @@ func handleRead(app core.App, op string, input map[string]any) (any, error) {
 				c.completed++
 			}
 		}
-		totalPublished, totalStarted, totalCompleted := 0, 0, 0
+		activeFormsCount, totalPublished, totalStarted, totalCompleted := 0, 0, 0, 0
 		items := make([]map[string]any, 0, len(forms))
 		for _, f := range forms {
-			if f.GetString("status") == "published" && f.GetString("archived_at") == "" {
-				totalPublished++
+			active := f.GetString("archived_at") == ""
+			if active {
+				activeFormsCount++
+				if f.GetString("status") == "published" {
+					totalPublished++
+				}
 			}
 			c := byForm[f.Id]
 			s, comp := 0, 0
 			if c != nil {
 				s, comp = c.started, c.completed
 			}
-			if f.GetString("archived_at") == "" {
+			if active {
 				totalStarted += s
 				totalCompleted += comp
 			}
@@ -251,7 +255,7 @@ func handleRead(app core.App, op string, input map[string]any) (any, error) {
 		}
 		return map[string]any{
 			"summary": map[string]any{
-				"forms_count":      len(items),
+				"forms_count":      activeFormsCount,
 				"published_count":  totalPublished,
 				"started_count":    totalStarted,
 				"completed_count":  totalCompleted,
@@ -304,15 +308,14 @@ func handleRead(app core.App, op string, input map[string]any) (any, error) {
 		}, nil
 
 	case "responses.list":
-		fid, _ := input["form_id"].(string)
-		if strings.TrimSpace(fid) == "" {
-			return nil, badReq("form_id is required")
-		}
-		form, err := app.FindRecordById("forms", strings.TrimSpace(fid))
-		if err != nil {
-			return nil, notFound("Form not found.")
-		}
+		fid := strings.TrimSpace(strVal(input["form_id"]))
 		includeUnfinished, _ := input["include_unfinished"].(bool)
+		statusFilter := strings.ToLower(strings.TrimSpace(strVal(input["status"])))
+		if statusFilter != "" && statusFilter != "all" && statusFilter != "completed" && statusFilter != "started" {
+			return nil, badReq(`status must be "all", "completed", or "started"`)
+		}
+		fromDate := strings.TrimSpace(strVal(input["from"]))
+		toDate := strings.TrimSpace(strVal(input["to"]))
 		search := strings.ToLower(strings.TrimSpace(strVal(input["search"])))
 		limit := intVal(input["limit"], 50)
 		if limit < 1 {
@@ -325,27 +328,115 @@ func handleRead(app core.App, op string, input map[string]any) (any, error) {
 		if offset < 0 {
 			offset = 0
 		}
-		blocks, _ := findActiveBlocks(app, form.Id)
-		stats := computeFormStats(app, form.Id, blocks)
 
-		filter := "form_id = {:fid} && archived_at = ''"
-		if !includeUnfinished {
-			filter += " && status = 'completed'"
+		formMap := map[string]*core.Record{}
+		blocksByForm := map[string][]*core.Record{}
+		var stats map[string]any
+
+		filter := "archived_at = ''"
+		params := dbx.Params{}
+
+		includeArchivedForms, _ := input["include_archived_forms"].(bool)
+		if fid != "" {
+			form, err := app.FindRecordById("forms", fid)
+			if err != nil {
+				return nil, notFound("Form not found.")
+			}
+			formMap[form.Id] = form
+			blocks, _ := findActiveBlocks(app, form.Id)
+			blocksByForm[form.Id] = blocks
+			stats = computeFormStats(app, form.Id, blocks)
+			filter = "form_id = {:fid} && archived_at = ''"
+			params["fid"] = form.Id
+		} else {
+			formFilter := "archived_at = ''"
+			if includeArchivedForms {
+				formFilter = ""
+			}
+			allForms, _ := app.FindRecordsByFilter("forms", formFilter, "", MaxFormsPerSpace+10, 0)
+			for _, f := range allForms {
+				formMap[f.Id] = f
+			}
+			allBlocks, _ := app.FindRecordsByFilter("form_blocks", "archived_at = ''", "+position,+created", 20000, 0)
+			for _, b := range allBlocks {
+				bfid := b.GetString("form_id")
+				blocksByForm[bfid] = append(blocksByForm[bfid], b)
+			}
 		}
-		all, err := app.FindRecordsByFilter("form_responses", filter, "-started_at", 10000, 0, dbx.Params{"fid": form.Id})
+
+		// Compute scope stats across all non-archived responses (excluding archived forms unless explicitly requested)
+		rawScope, err := app.FindRecordsByFilter("form_responses", filter, "-started_at", 10000, 0, params)
 		if err != nil {
 			return nil, err
 		}
-		filtered := make([]*core.Record, 0, len(all))
-		for _, r := range all {
+		scopeAll := make([]*core.Record, 0, len(rawScope))
+		for _, r := range rawScope {
+			if fid == "" && !includeArchivedForms && formMap[r.GetString("form_id")] == nil {
+				continue
+			}
+			scopeAll = append(scopeAll, r)
+		}
+		if stats == nil {
+			started := len(scopeAll)
+			completed := 0
+			for _, r := range scopeAll {
+				if r.GetString("status") == "completed" {
+					completed++
+				}
+			}
+			rate := 0
+			if started > 0 {
+				rate = (completed * 100) / started
+			}
+			stats = map[string]any{
+				"started":         started,
+				"completed":       completed,
+				"unfinished":      started - completed,
+				"completion_rate": rate,
+			}
+		}
+
+		filtered := make([]*core.Record, 0, len(scopeAll))
+		for _, r := range scopeAll {
+			rStatus := r.GetString("status")
+			if statusFilter == "completed" {
+				if rStatus != "completed" {
+					continue
+				}
+			} else if statusFilter == "started" {
+				if rStatus == "completed" {
+					continue
+				}
+			} else if statusFilter == "" && !includeUnfinished {
+				if rStatus != "completed" {
+					continue
+				}
+			}
+			startedDay := r.GetString("started_at")
+			if len(startedDay) >= 10 {
+				startedDay = startedDay[:10]
+			}
+			if fromDate != "" && startedDay < fromDate {
+				continue
+			}
+			if toDate != "" && startedDay > toDate {
+				continue
+			}
 			if search != "" {
-				hay := strings.ToLower(r.GetString("answers_json") + " " + r.Id + " " + r.GetString("status"))
+				f := formMap[r.GetString("form_id")]
+				fTitle, fSlug := "", ""
+				if f != nil {
+					fTitle = f.GetString("title")
+					fSlug = f.GetString("slug")
+				}
+				hay := strings.ToLower(r.GetString("answers_json") + " " + r.Id + " " + rStatus + " " + fTitle + " " + fSlug)
 				if !strings.Contains(hay, search) {
 					continue
 				}
 			}
 			filtered = append(filtered, r)
 		}
+
 		total := len(filtered)
 		end := offset + limit
 		if offset > total {
@@ -356,7 +447,34 @@ func handleRead(app core.App, op string, input map[string]any) (any, error) {
 		}
 		page := make([]map[string]any, 0, end-offset)
 		for _, r := range filtered[offset:end] {
-			page = append(page, responseToMap(r))
+			item := responseToMap(r)
+			rfid := r.GetString("form_id")
+			if f := formMap[rfid]; f != nil {
+				item["form_title"] = f.GetString("title")
+				item["form_slug"] = f.GetString("slug")
+			} else {
+				item["form_title"] = ""
+				item["form_slug"] = ""
+			}
+			ansMap, _ := item["answers"].(map[string]any)
+			fields := make([]map[string]any, 0)
+			for _, b := range blocksByForm[rfid] {
+				if !IsQuestionBlock(b.GetString("type")) {
+					continue
+				}
+				val, has := ansMap[b.Id]
+				if !has || val == nil || val == "" {
+					continue
+				}
+				fields = append(fields, map[string]any{
+					"block_id": b.Id,
+					"title":    b.GetString("title"),
+					"type":     b.GetString("type"),
+					"value":    val,
+				})
+			}
+			item["fields"] = fields
+			page = append(page, item)
 		}
 		return map[string]any{
 			"responses": page,
@@ -409,6 +527,9 @@ func handleRead(app core.App, op string, input map[string]any) (any, error) {
 		}
 		return map[string]any{"events": out}, nil
 
+	case "settings.get":
+		return readSettings(app)
+
 	default:
 		return nil, badReq(fmt.Sprintf("unknown read operation %q", op))
 	}
@@ -417,7 +538,8 @@ func handleRead(app core.App, op string, input map[string]any) (any, error) {
 // ownerOnlyOps lists operations blocked on /api/forms/agent-write (403 before idempotency replay).
 // Note: form.publish and form.unpublish are explicitly ALLOWED for agents per locked product spec.
 var ownerOnlyOps = map[string]bool{
-	"webhook.credentials.update": true,
+	"webhook.credentials.update":     true,
+	"mcp.redirect_exceptions.update": true,
 }
 
 func handleWrite(app core.App, op string, input map[string]any, actor, reportedAgent, idempotencyKey string) (any, error) {
@@ -483,6 +605,9 @@ func bumpRevision(app core.App, form *core.Record) error {
 
 func execWriteOp(app core.App, op string, input map[string]any, actor, reportedAgent string) (any, error) {
 	switch op {
+	case "mcp.redirect_exceptions.update":
+		return updateMCPRedirectExceptions(app, input, actor, reportedAgent)
+
 	case "form.create":
 		existing, _ := app.FindRecordsByFilter("forms", "archived_at = ''", "", MaxFormsPerSpace+1, 0)
 		if len(existing) >= MaxFormsPerSpace {
@@ -518,6 +643,17 @@ func execWriteOp(app core.App, op string, input map[string]any, actor, reportedA
 			}
 			if v, ok := sMap["allowEmbed"].(bool); ok {
 				settings.AllowEmbed = v
+			}
+			if rawLayout, exists := sMap["layout"]; exists {
+				layoutStr, ok := rawLayout.(string)
+				if !ok {
+					return nil, badReq(`settings.layout must be "conversational" or "classic"`)
+				}
+				normalized, err := ValidateFormLayout(layoutStr)
+				if err != nil {
+					return nil, badReq(err.Error())
+				}
+				settings.Layout = normalized
 			}
 			if rawCT, exists := sMap["customTheme"]; exists {
 				ct, err := ParseCustomThemeInput(rawCT)
@@ -646,6 +782,17 @@ func execWriteOp(app core.App, op string, input map[string]any, actor, reportedA
 			}
 			if v, ok := sMap["allowEmbed"].(bool); ok {
 				cur.AllowEmbed = v
+			}
+			if rawLayout, exists := sMap["layout"]; exists {
+				layoutStr, ok := rawLayout.(string)
+				if !ok {
+					return nil, badReq(`settings.layout must be "conversational" or "classic"`)
+				}
+				normalized, err := ValidateFormLayout(layoutStr)
+				if err != nil {
+					return nil, badReq(err.Error())
+				}
+				cur.Layout = normalized
 			}
 			if rawCT, exists := sMap["customTheme"]; exists {
 				ct, err := ParseCustomThemeInput(rawCT)

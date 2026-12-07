@@ -8,12 +8,14 @@ export function HomeView({
   creating,
   onCreate,
   onOpen,
+  onOpenResponses,
 }: {
   summary: DashboardSummary;
   forms: FormRecord[];
   creating: boolean;
   onCreate: () => void;
   onOpen: (formId: string) => void;
+  onOpenResponses: () => void;
 }) {
   return (
     <div className="max-w-5xl mx-auto space-y-6">
@@ -21,7 +23,7 @@ export function HomeView({
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Forms</h1>
           <p className="text-sm text-[var(--pc-text-muted)] mt-0.5">
-            Create conversational forms, publish links, and inspect responses.
+            Create forms, publish links, and inspect responses.
           </p>
         </div>
         <Button variant="primary" disabled={creating} onClick={onCreate}>
@@ -44,17 +46,25 @@ export function HomeView({
           </div>
         </div>
 
-        <div className="pc-card p-3.5 sm:p-5">
-          <div className="text-[11px] sm:text-xs font-medium uppercase tracking-wider text-[var(--pc-text-muted)]">
-            Responses
+        <button
+          type="button"
+          onClick={onOpenResponses}
+          className="pc-card p-3.5 sm:p-5 text-left cursor-pointer transition-colors hover:border-[var(--pc-accent)] hover:bg-[var(--pc-surface-subtle)]/50 focus-visible:outline-2 focus-visible:outline-[var(--pc-accent)] focus-visible:outline-offset-2 group"
+        >
+          <div className="flex items-center justify-between gap-1 text-[11px] sm:text-xs font-medium uppercase tracking-wider text-[var(--pc-text-muted)]">
+            <span>Responses</span>
+            <ArrowUpRight
+              size={14}
+              className="opacity-60 group-hover:opacity-100 group-hover:text-[var(--pc-accent)] transition-opacity shrink-0"
+            />
           </div>
-          <div className="text-2xl sm:text-3xl font-semibold mt-1 sm:mt-1.5 tabular-nums">
+          <div className="text-2xl sm:text-3xl font-semibold mt-1 sm:mt-1.5 tabular-nums text-[var(--pc-text)]">
             {summary.completed_count}
           </div>
           <div className="text-[11px] sm:text-xs text-[var(--pc-text-muted)] mt-1">
             {summary.unfinished_count} unfinished
           </div>
-        </div>
+        </button>
 
         <div className="pc-card p-3.5 sm:p-5">
           <div className="text-[11px] sm:text-xs font-medium uppercase tracking-wider text-[var(--pc-text-muted)]">

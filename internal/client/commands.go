@@ -14,6 +14,7 @@ import (
 	"github.com/pocketcontext-labs/pocketcontext-core/appserver"
 	"github.com/pocketcontext-labs/pocketcontext-forms/internal/appconfig"
 	"github.com/pocketcontext-labs/pocketcontext-forms/internal/buildinfo"
+	"github.com/pocketcontext-labs/pocketcontext-forms/internal/formsruntime"
 )
 
 // args is a small argparse-like parser: flags may appear anywhere.
@@ -276,11 +277,13 @@ parsed:
 			if opts.MCP {
 				opts.MCPHandler = newMCPHandler
 			}
+			formsruntime.SetUIDevURL(opts.UIDev)
 			appconfig.MarkPublicServing()
 			return appserver.Serve(p, opts)
 		}
 		// Without --domain the CLI always uses TCP on loopback; this keeps a private
 		// socket and any public listener out. --tcp-only is what EnsureRunning passes.
+		formsruntime.SetUIDevURL(a.flags["ui-dev"])
 		return appserver.Serve(p, appserver.ServeOptions{TakeOver: a.bools["take-over"], UIDev: a.flags["ui-dev"], TCPOnly: true})
 	case "start", "ensure-running":
 		if err := ensureLocalTCP(p, appserver.StartOptions{TCP: true, TakeOver: a.bools["take-over"]}); err != nil {

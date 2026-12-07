@@ -282,9 +282,12 @@ export async function readForm(formId: string): Promise<{
 }
 
 export async function readResponses(params: {
-  form_id: string;
+  form_id?: string;
   include_unfinished?: boolean;
+  status?: "all" | "completed" | "started";
   search?: string;
+  from?: string;
+  to?: string;
   limit?: number;
   offset?: number;
 }): Promise<{
@@ -350,6 +353,93 @@ export interface WorkspaceCopy {
   note?: string;
 }
 
+export type Connection = { kind: "mcp"; url: string } | { kind: "local" };
+export type ConnectionState =
+  | Connection
+  | { kind: "checking" }
+  | { kind: "unknown" };
+
+export interface ConnectedApp {
+  id: string;
+  name: string;
+  created: number;
+}
+
+export interface WorkspaceSettings {
+  id: string;
+  revision: number;
+  mcp_redirect_exceptions: string[];
+  updated: string;
+}
+
+async function oauthConnectionsRequest<T>(body?: { id: string }): Promise<T> {
+  const response = await fetch("/oauth/connections", {
+    method: body ? "POST" : "GET",
+    credentials: "same-origin",
+    redirect: "error",
+    headers: {
+      Authorization: `Bearer ${pb.authStore.token}`,
+      Accept: "application/json",
+      "Content-Type": "application/json",
+    },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (!response.ok) {
+    throw new Error("Connected apps are unavailable.");
+  }
+  return (await response.json()) as T;
+}
+
+export async function connection(): Promise<Connection> {
+  const response = await fetch("/.well-known/oauth-protected-resource", {
+    cache: "no-store",
+    credentials: "same-origin",
+  });
+  if (response.status === 404) return { kind: "local" };
+  if (!response.ok) throw new Error("Connection details unavailable.");
+  const { resource } = (await response.json()) as { resource?: unknown };
+  if (typeof resource !== "string") {
+    throw new Error("Connection details unavailable.");
+  }
+  const url = new URL(resource);
+  if (url.protocol !== "https:" || url.pathname !== "/mcp") {
+    throw new Error("Connection details unavailable.");
+  }
+  return { kind: "mcp", url: resource };
+}
+
+export async function connectedApps(): Promise<ConnectedApp[]> {
+  const { connections } = await oauthConnectionsRequest<{
+    connections: ConnectedApp[];
+  }>();
+  return Array.isArray(connections) ? connections : [];
+}
+
+export async function revokeConnectedApp(id: string): Promise<void> {
+  await oauthConnectionsRequest({ id });
+}
+
+export async function readSettings(): Promise<{ settings: WorkspaceSettings }> {
+  return pb.send("/api/forms/read", {
+    method: "POST",
+    body: { op: "settings.get", input: {} },
+  });
+}
+
+export async function updateMCPRedirectExceptions(
+  uris: string[],
+  expectedRevision?: number,
+): Promise<{ settings: WorkspaceSettings }> {
+  const input: Record<string, unknown> = { mcp_redirect_exceptions: uris };
+  if (expectedRevision !== undefined) {
+    input.expected_revision = expectedRevision;
+  }
+  return writeOp<{ settings: WorkspaceSettings }>(
+    "mcp.redirect_exceptions.update",
+    input,
+  );
+}
+
 export async function listWorkspaceCopies(): Promise<{ copies: WorkspaceCopy[] } | null> {
   try {
     return await pb.send("/api/workspace/copies", { method: "GET" });
@@ -389,6 +479,11 @@ export const api = {
   writeOp,
   uploadAsset,
   downloadAuthenticated,
+  connection,
+  connectedApps,
+  revokeConnectedApp,
+  readSettings,
+  updateMCPRedirectExceptions,
   listWorkspaceCopies,
   createWorkspaceCopy,
   restoreWorkspaceCopy,

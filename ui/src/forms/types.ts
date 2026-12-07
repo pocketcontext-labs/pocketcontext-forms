@@ -28,6 +28,7 @@ export type AnswerValue = string | number | boolean | string[] | null | undefine
 
 export type CustomThemeFont = "" | "sans" | "plex" | "serif" | "mono";
 export type CustomThemeRadius = "" | "sm" | "md" | "lg";
+export type FormLayout = "conversational" | "classic";
 
 export interface CustomTheme {
   bg?: string;
@@ -44,6 +45,7 @@ export interface CustomTheme {
 export interface FormSettings {
   showProgress: boolean;
   allowEmbed: boolean;
+  layout?: FormLayout;
   customTheme?: CustomTheme;
 }
 
@@ -88,11 +90,21 @@ export interface BlockRecord {
   options: BlockOptions;
 }
 
+export interface ResponseField {
+  block_id: string;
+  title: string;
+  type: BlockType;
+  value: AnswerValue;
+}
+
 export interface ResponseRecord {
   id: string;
   form_id: string;
+  form_title?: string;
+  form_slug?: string;
   status: "started" | "completed";
   answers: Record<string, AnswerValue>;
+  fields?: ResponseField[];
   last_block_id: string;
   started_at: string;
   completed_at: string;

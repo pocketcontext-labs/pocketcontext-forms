@@ -3,8 +3,21 @@ import { api, type AuthMode } from "./api";
 import Brand from "./Brand";
 import { message } from "./errors";
 import { Button } from "./components/ui/primitives";
+import {
+  clearLoginReturn,
+  rememberDropReturn,
+  rememberLoginReturn,
+  takeDropReturn,
+  takeLoginReturn,
+} from "./oauthReturn";
 
-export default function SignIn() {
+export default function SignIn({
+  oauthReturn = false,
+  onHashRestored,
+}: {
+  oauthReturn?: boolean;
+  onHashRestored?: (hash: string) => void;
+} = {}) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [authMode, setAuthMode] = useState<AuthMode | null>(null);
@@ -46,7 +59,9 @@ export default function SignIn() {
     const state = hashParams.get("state") || searchParams.get("state");
     if (!code || !state) return;
     completedDropReturn.current = true;
-    window.history.replaceState(null, "", window.location.pathname);
+    const restoredHash = takeDropReturn();
+    window.history.replaceState(null, "", window.location.pathname + window.location.search + restoredHash);
+    if (restoredHash) onHashRestored?.(restoredHash);
     setBusy(true);
     setError("");
     void api
@@ -57,7 +72,7 @@ export default function SignIn() {
       .finally(() => {
         setBusy(false);
       });
-  }, [dropSignIn]);
+  }, [dropSignIn, onHashRestored]);
 
   // Complete email magic link callback (#/login?otpId=...&otp=...).
   useEffect(() => {
@@ -69,7 +84,9 @@ export default function SignIn() {
     const hTok = hp.get("otp") || hp.get("token") || hp.get("password");
     if (!hOtp || !hTok) return;
     completedEmailLink.current = true;
-    window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    const savedReturn = takeLoginReturn() || "";
+    window.history.replaceState(null, "", window.location.pathname + window.location.search + savedReturn);
+    if (savedReturn) onHashRestored?.(savedReturn);
     setBusy(true);
     setError("");
     void api
@@ -80,7 +97,7 @@ export default function SignIn() {
       .finally(() => {
         setBusy(false);
       });
-  }, []);
+  }, [onHashRestored]);
 
   const attempt = async (action: () => Promise<unknown>) => {
     setBusy(true);
@@ -107,6 +124,7 @@ export default function SignIn() {
   const submitEmailRequest = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     void attempt(async () => {
+      rememberLoginReturn(window.location.hash);
       const id = await api.requestEmailLogin(email);
       setOtpId(id);
     });
@@ -114,7 +132,10 @@ export default function SignIn() {
 
   const submitEmailCode = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    void attempt(() => api.loginEmailCode(otpId, emailCode.trim()));
+    void attempt(async () => {
+      await api.loginEmailCode(otpId, emailCode.trim());
+      clearLoginReturn();
+    });
   };
 
   return (
@@ -129,7 +150,9 @@ export default function SignIn() {
             Sign in
           </h1>
           <p className="text-sm text-[var(--pc-text-muted)] mt-1">
-            Access your PocketContext Forms workspace.
+            {oauthReturn
+              ? "Sign in with your owner account to approve the MCP connection."
+              : "Access your PocketContext Forms workspace."}
           </p>
         </div>
 
@@ -193,6 +216,7 @@ export default function SignIn() {
               <div className="space-y-2">
                 <a
                   href="/api/drop/sign-in"
+                  onClick={() => rememberDropReturn(window.location.hash)}
                   className="pc-btn pc-btn--primary w-full"
                 >
                   {busy ? "Signing in with Drop…" : "Sign in with Drop"}

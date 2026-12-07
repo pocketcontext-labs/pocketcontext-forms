@@ -222,3 +222,70 @@ func TestMCPFormsCreatePublishAndQuery(t *testing.T) {
 		t.Fatalf("expected published_count=1, got %v", summary["published_count"])
 	}
 }
+
+func TestMCPOAuthPageAndDynamicRedirectExceptions(t *testing.T) {
+	f := newMCPFixture(t)
+
+	// Browser visit to /oauth/connections redirects to Forms' Connect & MCP UI.
+	browserReq := httptest.NewRequest("GET", "https://"+mcpDomain+"/oauth/connections", nil)
+	browserReq.Host = mcpDomain
+	browserReq.Header.Set("Accept", "text/html")
+	conn := httptest.NewRecorder()
+	f.public.ServeHTTP(conn, browserReq)
+	if conn.Code != http.StatusSeeOther && conn.Code != http.StatusFound || conn.Header().Get("Location") != "/#/connect" {
+		t.Fatalf("expected 302/303 -> /#/connect, got %d %q", conn.Code, conn.Header().Get("Location"))
+	}
+
+	// JSON request to /oauth/connections with reader token returns JSON list.
+	jsonReq := httptest.NewRequest("GET", "https://"+mcpDomain+"/oauth/connections", nil)
+	jsonReq.Host = mcpDomain
+	jsonReq.Header.Set("Authorization", "Bearer "+f.reader)
+	jsonReq.Header.Set("Accept", "application/json")
+	jsonResp := httptest.NewRecorder()
+	f.public.ServeHTTP(jsonResp, jsonReq)
+	if jsonResp.Code != http.StatusOK || !strings.Contains(jsonResp.Body.String(), `"connections"`) {
+		t.Fatalf("expected JSON connections list, got %d %s", jsonResp.Code, jsonResp.Body)
+	}
+
+	// Cursor private scheme is refused by default until owner enables it.
+	cursorURI := "cursor://anysphere.cursor-mcp/oauth/callback"
+	denied := f.send("POST", "/oauth/register", "", "application/json", `{"client_name":"Cursor","redirect_uris":["`+cursorURI+`"],"token_endpoint_auth_method":"none"}`)
+	if denied.Code != http.StatusBadRequest {
+		t.Fatalf("expected Cursor callback refused by default (400), got %d %s", denied.Code, denied.Body)
+	}
+
+	// Owner enables Cursor callback through /api/forms/write.
+	enable := f.send("POST", "/api/forms/write", f.reader, "application/json", `{"op":"mcp.redirect_exceptions.update","input":{"mcp_redirect_exceptions":["`+cursorURI+`"]}}`)
+	if enable.Code != http.StatusOK {
+		t.Fatalf("enable Cursor redirect exception failed: %d %s", enable.Code, enable.Body)
+	}
+
+	// Dynamic hook now allows Cursor registration immediately without server restart.
+	allowed := f.send("POST", "/oauth/register", "", "application/json", `{"client_name":"Cursor","redirect_uris":["`+cursorURI+`"],"token_endpoint_auth_method":"none"}`)
+	if allowed.Code != http.StatusCreated {
+		t.Fatalf("expected Cursor registration to succeed (201), got %d %s", allowed.Code, allowed.Body)
+	}
+	var reg struct {
+		ID string `json:"client_id"`
+	}
+	if err := json.Unmarshal(allowed.Body.Bytes(), &reg); err != nil {
+		t.Fatal(err)
+	}
+
+	// Consent page renders Forms branding and same-tab sign-in path.
+	q := url.Values{
+		"client_id":             {reg.ID},
+		"redirect_uri":          {cursorURI},
+		"response_type":         {"code"},
+		"code_challenge":        {"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+		"code_challenge_method": {"S256"},
+	}
+	consent := f.send("GET", "/oauth/authorize?"+q.Encode(), "", "", "")
+	if consent.Code != http.StatusOK {
+		t.Fatalf("expected 200 consent page, got %d %s", consent.Code, consent.Body)
+	}
+	body := consent.Body.String()
+	if !strings.Contains(body, `data-signin="/#/signin"`) || !strings.Contains(body, `href="/#/connect"`) || !strings.Contains(body, `class="forms-brand"`) {
+		t.Fatalf("consent page missing Forms OAuthPage attributes: %s", body)
+	}
+}

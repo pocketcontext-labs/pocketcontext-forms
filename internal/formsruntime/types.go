@@ -75,11 +75,24 @@ type CustomTheme struct {
 type FormSettings struct {
 	ShowProgress bool         `json:"showProgress"`
 	AllowEmbed   bool         `json:"allowEmbed"`
+	Layout       string       `json:"layout,omitempty"` // "conversational" (default) or "classic" (all-in-one-step)
 	CustomTheme  *CustomTheme `json:"customTheme,omitempty"`
 }
 
 func DefaultFormSettings() FormSettings {
-	return FormSettings{ShowProgress: true, AllowEmbed: true}
+	return FormSettings{ShowProgress: true, AllowEmbed: true, Layout: "conversational"}
+}
+
+func ValidateFormLayout(raw string) (string, error) {
+	v := strings.ToLower(strings.TrimSpace(raw))
+	switch v {
+	case "", "conversational":
+		return "conversational", nil
+	case "classic":
+		return "classic", nil
+	default:
+		return "", errors.New(`settings.layout must be "conversational" or "classic"`)
+	}
 }
 
 func ParseFormSettings(raw string) FormSettings {
@@ -88,6 +101,11 @@ func ParseFormSettings(raw string) FormSettings {
 		return s
 	}
 	_ = json.Unmarshal([]byte(raw), &s)
+	if normalized, err := ValidateFormLayout(s.Layout); err == nil {
+		s.Layout = normalized
+	} else {
+		s.Layout = "conversational"
+	}
 	if s.CustomTheme != nil {
 		if cleaned, err := ValidateCustomTheme(s.CustomTheme); err == nil {
 			s.CustomTheme = cleaned
@@ -267,7 +285,7 @@ func ThemeCSS(preset string, custom *CustomTheme) string {
 	b.WriteString(";\n  color: ")
 	b.WriteString(p.Text)
 	b.WriteString(";\n}\n")
-	b.WriteString(".pcf-runner, .pcf-runner[data-theme] {\n")
+	b.WriteString(":root .pcf-runner, :root .pcf-runner[data-theme] {\n")
 	b.WriteString("  --f-bg: ")
 	b.WriteString(p.Bg)
 	b.WriteString(";\n  --f-text: ")

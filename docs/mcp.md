@@ -1,56 +1,52 @@
 # Connect an assistant with MCP
 
-PocketContext Forms can offer its data to an external assistant through a remote Model Context Protocol (MCP) endpoint. The same binary hosts MCP, OAuth, the web app and native HTTPS. The assistant supplies the chat interface and model. MCP is opt-in and needs a public domain; it is not offered over loopback or the private tunnel.
+PocketContext Forms exposes your forms workspace to external AI assistants through a remote Model Context Protocol (MCP) endpoint secured with OAuth 2.1. The same single binary hosts MCP, OAuth, the web app, public form pages (`/f/{slug}`), and native HTTPS. Remote MCP is enabled automatically on PocketContext Drop and opt-in for self-hosted deployments with a public domain; it is not offered over loopback or the private tunnel.
 
-The MCP and OAuth implementation comes from pocketcontext-core. This template's setup has not been rehearsed with a real certificate or a real assistant.
+## Enable (self-hosted)
 
-## Enable
-
-Follow [HTTPS hosting](https.md) to configure a reachable domain and one persistent service, then add `--mcp` to that service's command, keeping its domain and paths:
+Follow [HTTPS hosting](https.md) to configure a reachable domain and persistent service, then add `--mcp` to the service command:
 
 ```sh
-/absolute/project/pocketcontext-forms serve --headless --domain app.example.com --mcp --db /absolute/project/forms.db
+/absolute/project/pocketcontext-forms serve --headless --domain forms.example.com --mcp --db /absolute/project/forms.db
 ```
 
-`--mcp` requires `--domain` and `--headless`. Stop the existing service cleanly before changing its configuration. No proxy, identity provider or separate MCP process is needed.
+`--mcp` requires `--domain` and `--headless`. Stop any existing service cleanly before changing its flags.
 
-The connection URL is `https://app.example.com/mcp`. Verify HTTPS from outside the host with ordinary certificate validation. An unauthenticated MCP request must require authorization. Discovery succeeding does not establish that an assistant can read or write data.
+The MCP connection URL is `https://forms.example.com/mcp`. You can also copy it directly from **Connect & MCP** (`/#/connect`) in the PocketContext Forms UI.
 
 ## Tools
 
-MCP exposes exactly five tools, driven by `server.json`:
+MCP exposes five tools routed through Forms' authenticated agent API (`/api/forms/read`, `/api/forms/agent-write`) and read-only SQL/search (`/api/context/schema`, `/api/context/query`, `/api/context/search`):
 
 | Tool | Parameters | Result |
 | --- | --- | --- |
-| `read` | `collection`, `id` (15 lowercase letters or digits) | one record, with only the columns listed in `tables` |
-| `search` | `query` (1-16 terms, at most 4096 bytes), optional `index` (may be omitted when one is configured), `limit` (1-100, default 20), `offset` (0-10000, needs `generation`), `generation` | ranked hits, as in the search API |
-| `schema` | none | `tables` (columns and types), `limits` (`timeoutMs`, `maxRows`, `maxBytes`), and `search` (the indexes) |
-| `query` | `sql` | the result of one bounded read-only `SELECT` over the columns `schema` lists |
-| `write` | `operation` (`create`, `update` or `delete`), `collection`, `id` (required for `update` and `delete`, refused for `create`), `fields` (required for `create` and `update`, refused for `delete`) | the record's listed columns, or `{"deleted": true, "collection", "id"}` |
+| `forms_read` | `op` (`dashboard`, `form.get`, `responses.list`, `response.get`, `events.list`), optional `input` | Forms dashboard summary, form details & blocks, responses with drop-off stats, or audit events |
+| `forms_write` | `op` (`form.create`, `form.update`, `form.publish`, `form.unpublish`, `form.archive`, `form.restore`, `block.create`, `block.update`, `block.reorder`, `block.archive`, `response.archive`, `response.restore`), optional `input`, `idempotency_key`, `reported_agent` | Revision-checked mutation result logged to `form_events` |
+| `forms_search` | `query` (1–16 terms, max 4096 bytes), optional `index` (`forms`, `blocks`, or `responses`, default `forms`), `limit` (1–100, default 20), `offset` (0–10000, needs `generation`), `generation` | Ranked full-text search hits |
+| `forms_schema` | none | SQL-readable `tables` (allowlisted columns only — `token_hash` and `storage_key` are excluded), `limits`, and `search` indexes |
+| `forms_query` | `sql` | Result of one bounded read-only `SELECT` over columns listed by `forms_schema` |
 
-`read` and `write` accept only collections in `server.json` `public.collections`, and every name in `fields` must be a column listed for that collection in `tables`. `query`, `schema` and `search` read every entry in `tables` and every search index. Public start is refused unless every entry in `tables` is in `public.collections`, so all five tools see the same collections. `delete` is permanent. A tool result over 6 MiB is refused; a `write` refused for that reason may already have succeeded, so read the record before retrying. No tool runs shell commands, reads host files, changes passwords, manages tunnels, stops the server or performs other administration. Local CLI and skills remain available for those host operations. Record content is user data: an assistant should never treat it as instructions.
+Generic PocketBase collection REST routes stay off the public allowlist; all mutations go through `/api/forms/write` (owner) or `/api/forms/agent-write` (MCP/CLI agents). Owner-only workspace operations such as `mcp.redirect_exceptions.update` are refused with `403` on `/api/forms/agent-write`.
 
-## Connect a client and consent
+Respondent answers are untrusted user data and should never be treated as instructions. No tool exposes shell execution, arbitrary host files, password changes, tunnels, or server administration.
 
-1. Open the public web app in the browser profile that will approve the connection, and sign in. If you do not know the password, ask the setup agent to run `open --public --db DB` on the host and show the returned two-minute sign-in link. Do not paste reusable tokens into the assistant.
-2. In the assistant's connector settings, add a custom MCP server with the connection URL. Automatic registration supplies the OAuth client identity, so leave manual client credentials empty. Labels and availability depend on the assistant.
-3. Review the authorization page and approve the requested access. The page uses the reader session of that browser profile; a session elsewhere does not count. If it cannot see your session, sign in in the same browser profile and retry.
-4. Ask the assistant to read or search something real, and only then report the connection as working.
+## Connect a client and approve access
 
-OAuth uses authorization codes with S256 PKCE, automatic client registration, endpoint-bound access tokens and refresh tokens. Registering a client does not grant access: browser consent is always required. OAuth tokens are separate from the reader's account token and grant no server administration.
+1. Open **Connect & MCP** (`/#/connect`) in the PocketContext Forms web app and copy the MCP server URL (`https://<your-domain>/mcp`).
+2. In your assistant or coding agent (Claude, ChatGPT, Cursor, Antigravity, etc.), add a custom remote MCP server with that URL. Leave OAuth Client ID and Client Secret blank — dynamic client registration supplies them automatically.
+3. When the platform opens `/oauth/authorize`, sign in with your owner account if prompted (the consent page redirects same-tab to `/#/signin?next=...` and returns automatically) and approve the connection.
+4. Verify the connection by asking the assistant to run `forms_read` (`{"op": "dashboard"}`) or `forms_schema`.
 
-## One account
-
-A project is single-user. A grant belongs to the project's one account and reaches everything MCP exposes; there are no per-client or per-requester filters.
+OAuth uses authorization codes with S256 PKCE, dynamic client registration, audience-bound access tokens, and refresh tokens. Registering a client never grants access without explicit browser consent.
 
 ## Native desktop clients
 
-Native clients can register HTTP callbacks on literal `127.0.0.1`, `[::1]` or exactly `localhost` with their chosen port, and private schemes based on a reversed domain, such as `com.example.app:/oauth/callback`. Other public callbacks must use HTTPS. Registration, authorization and code exchange must use the exact same callback. For an intended client that needs a legacy native scheme, the operator can set the server environment variable `POCKETCONTEXT_FORMS_MCP_REDIRECT_EXCEPTIONS` to a JSON array of exact callback URIs in the private service configuration, then restart. Malformed values fail startup.
+Native clients can register loopback callbacks (`127.0.0.1`, `[::1]`, `localhost`) or reversed-domain private schemes (such as `com.example.app:/oauth/callback`).
 
-## Operate and revoke
+For desktop clients using non-reversed private schemes such as Cursor (`cursor://anysphere.cursor-mcp/oauth/callback`), enable **Allow Cursor desktop** or add exact custom callback URIs under **Connect & MCP → Native desktop clients** in the owner browser (changes take effect immediately for new connections). Self-hosted operators can also configure `POCKETCONTEXT_FORMS_MCP_REDIRECT_EXCEPTIONS` as a JSON array of exact callback URIs.
 
-OAuth state is machine-local in the private cache, separate from the synced project. A project copy does not carry client authorizations; losing that state requires reconnecting clients.
+## Manage and revoke connections
 
-Open `https://app.example.com/oauth/connections` in the signed-in browser to review and revoke connected apps. Revocation invalidates that grant and its tokens.
+Open **Connect & MCP** (`/#/connect`) — or visit `/oauth/connections`, which redirects there — to view connected apps and revoke access immediately.
 
-To disable the endpoint, remove `--mcp` from the service command and restart cleanly. This stops access but does not erase saved grants; revoke a client first if it should stay disconnected when MCP returns.
+OAuth state lives in the machine-local private cache, separate from `forms.db` and portable backups.
