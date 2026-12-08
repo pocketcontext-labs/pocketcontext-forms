@@ -25,6 +25,7 @@ import type { FormTab } from "../routes";
 
 export function FormWorkspace({
   formId,
+  customDomain,
   tab: controlledTab,
   onTabChange,
   onBack,
@@ -32,6 +33,7 @@ export function FormWorkspace({
   onFormUpdated,
 }: {
   formId: string;
+  customDomain?: string;
   tab?: FormTab;
   onTabChange?: (next: FormTab) => void;
   onBack: () => void;
@@ -220,6 +222,7 @@ export function FormWorkspace({
         <TabsPanel value="share">
           <ShareTab
             form={form}
+            customDomain={customDomain}
             onPublish={async () => {
               if (form.status !== "published") {
                 await handleTogglePublish();

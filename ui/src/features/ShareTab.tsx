@@ -5,14 +5,17 @@ import type { FormRecord } from "../forms/types";
 
 export function ShareTab({
   form,
+  customDomain,
   onPublish,
 }: {
   form: FormRecord;
+  customDomain?: string;
   onPublish: () => Promise<void>;
 }) {
   const [copiedLink, setCopiedLink] = useState(false);
   const [copiedEmbed, setCopiedEmbed] = useState(false);
-  const publicUrl = `${window.location.origin}/f/${form.slug}`;
+  const publicOrigin = customDomain ? `https://${customDomain}` : window.location.origin;
+  const publicUrl = `${publicOrigin}/f/${form.slug}`;
   const embedUrl = `${publicUrl}?embed=1`;
   const isTransparent = form.settings.customTheme?.bg === "transparent";
   const escapedTitle = form.title.replace(/"/g, "&quot;");

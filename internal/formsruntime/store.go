@@ -2,11 +2,13 @@ package formsruntime
 
 import (
 	"bytes"
+	"context"
 	"encoding/csv"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"slices"
 	"sort"
 	"strings"
@@ -16,6 +18,10 @@ import (
 	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 )
+
+func runtimeCustomDomain() string {
+	return strings.ToLower(strings.TrimSuffix(strings.TrimSpace(os.Getenv("DROP_CUSTOM_DOMAIN")), "."))
+}
 
 type apiError struct {
 	Status  int
@@ -193,7 +199,17 @@ func computeFormStats(app core.App, formID string, blocks []*core.Record) map[st
 }
 
 func handleRead(app core.App, op string, input map[string]any) (any, error) {
+	return handleReadCtx(context.Background(), app, op, input)
+}
+
+func handleReadCtx(ctx context.Context, app core.App, op string, input map[string]any) (any, error) {
 	switch op {
+	case "custom_domain.get":
+		return map[string]any{
+			"hostname":   runtimeCustomDomain(),
+			"manage_url": strings.TrimSpace(os.Getenv("DROP_APP_MANAGE_URL")),
+		}, nil
+
 	case "dashboard":
 		includeArchived, _ := input["include_archived"].(bool)
 		filter := "archived_at = ''"
@@ -262,7 +278,8 @@ func handleRead(app core.App, op string, input map[string]any) (any, error) {
 				"unfinished_count": totalStarted - totalCompleted,
 				"completion_rate":  overallRate,
 			},
-			"forms": items,
+			"forms":         items,
+			"custom_domain": runtimeCustomDomain(),
 		}, nil
 
 	case "form.get":
@@ -543,6 +560,10 @@ var ownerOnlyOps = map[string]bool{
 }
 
 func handleWrite(app core.App, op string, input map[string]any, actor, reportedAgent, idempotencyKey string) (any, error) {
+	return handleWriteCtx(context.Background(), app, op, input, actor, reportedAgent, idempotencyKey)
+}
+
+func handleWriteCtx(ctx context.Context, app core.App, op string, input map[string]any, actor, reportedAgent, idempotencyKey string) (any, error) {
 	if actor == "agent" && ownerOnlyOps[op] {
 		return nil, forbidden("This operation is restricted to the owner browser.")
 	}

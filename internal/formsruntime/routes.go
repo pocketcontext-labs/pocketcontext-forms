@@ -29,6 +29,7 @@ func Register(app core.App, ctx appserver.RegisterContext) error {
 	}
 
 	app.OnServe().BindFunc(func(e *core.ServeEvent) error {
+		bindCustomDomainGuard(e)
 		registerAuthenticatedRoutes(e)
 		registerAssetRoutes(e, projectDir)
 		registerPortableBackupRoute(e)
@@ -36,6 +37,34 @@ func Register(app core.App, ctx appserver.RegisterContext) error {
 		return e.Next()
 	})
 	return nil
+}
+
+func isCustomDomainRequest(r *http.Request) bool {
+	custom := runtimeCustomDomain()
+	if custom == "" {
+		return false
+	}
+	host := strings.ToLower(strings.TrimSpace(r.Host))
+	if idx := strings.IndexByte(host, ':'); idx >= 0 {
+		host = host[:idx]
+	}
+	return host == custom
+}
+
+func bindCustomDomainGuard(e *core.ServeEvent) {
+	e.Router.BindFunc(func(re *core.RequestEvent) error {
+		if !isCustomDomainRequest(re.Request) {
+			return re.Next()
+		}
+		p := re.Request.URL.Path
+		if p == "/up" ||
+			strings.HasPrefix(p, "/f/") ||
+			strings.HasPrefix(p, "/api/forms/public/") ||
+			strings.HasPrefix(p, "/assets/") {
+			return re.Next()
+		}
+		return re.NotFoundError("Not found.", nil)
+	})
 }
 
 func registerAuthenticatedRoutes(e *core.ServeEvent) {
@@ -51,7 +80,7 @@ func registerAuthenticatedRoutes(e *core.ServeEvent) {
 		if req.Input == nil {
 			req.Input = map[string]any{}
 		}
-		out, err := handleRead(re.App, strings.TrimSpace(req.Op), req.Input)
+		out, err := handleReadCtx(re.Request.Context(), re.App, strings.TrimSpace(req.Op), req.Input)
 		if err != nil {
 			return writeAPIError(re, err)
 		}
@@ -73,7 +102,7 @@ func registerAuthenticatedRoutes(e *core.ServeEvent) {
 			if req.Input == nil {
 				req.Input = map[string]any{}
 			}
-			out, err := handleWrite(re.App, strings.TrimSpace(req.Op), req.Input, actor, req.ReportedAgent, req.IdempotencyKey)
+			out, err := handleWriteCtx(re.Request.Context(), re.App, strings.TrimSpace(req.Op), req.Input, actor, req.ReportedAgent, req.IdempotencyKey)
 			if err != nil {
 				return writeAPIError(re, err)
 			}

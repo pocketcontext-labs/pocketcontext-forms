@@ -1,6 +1,6 @@
 # PocketContext Forms
 
-Single-binary conversational forms workspace built on [pocketcontext-core](https://github.com/pocketcontext-labs/pocketcontext-core) (`v0.4.1`), with a Vite + React 19 + [UI SDK](https://ui-sdk.dev/) frontend and unified PocketContext Drop guest support.
+Single-binary conversational forms workspace built on [pocketcontext-core](https://github.com/pocketcontext-labs/pocketcontext-core) (`v0.4.2`), with a Vite + React 19 + [UI SDK](https://ui-sdk.dev/) frontend and unified PocketContext Drop guest support.
 
 ## Features
 

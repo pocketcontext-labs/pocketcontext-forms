@@ -15,6 +15,7 @@ import {
   type ConnectionState,
 } from "../api";
 import { message } from "../errors";
+import { CustomDomainCard } from "../components/CustomDomainCard";
 import { Button, Switch, toast } from "../components/ui/primitives";
 
 const CURSOR_CALLBACK_URI = "cursor://anysphere.cursor-mcp/oauth/callback";
@@ -396,6 +397,12 @@ export function ConnectView({
 
       {connection.kind === "mcp" && (
         <>
+          <CustomDomainCard
+            subtitle="Serve public forms (/f/slug) on your own domain while Studio & MCP stay private on your Drop origin."
+            originDescription="Drop workspace origin (Studio UI, owner sign-in, and MCP endpoint)."
+            loadDomain={api.readCustomDomain}
+          />
+
           <section className="pc-card p-4 sm:p-6 space-y-5">
             <div className="flex items-start gap-3">
               <div className="w-9 h-9 rounded-lg bg-[var(--pc-accent-soft)] text-[var(--pc-accent)] grid place-items-center shrink-0">

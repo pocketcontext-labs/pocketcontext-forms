@@ -262,6 +262,7 @@ export function logout(): void {
 export async function readDashboard(includeArchived = false): Promise<{
   summary: DashboardSummary;
   forms: FormRecord[];
+  custom_domain?: string;
 }> {
   return pb.send("/api/forms/read", {
     method: "POST",
@@ -426,6 +427,13 @@ export async function readSettings(): Promise<{ settings: WorkspaceSettings }> {
   });
 }
 
+export async function readCustomDomain(): Promise<import("./components/CustomDomainCard").CustomDomainStatus> {
+  return pb.send("/api/forms/read", {
+    method: "POST",
+    body: { op: "custom_domain.get", input: {} },
+  });
+}
+
 export async function updateMCPRedirectExceptions(
   uris: string[],
   expectedRevision?: number,
@@ -483,6 +491,7 @@ export const api = {
   connectedApps,
   revokeConnectedApp,
   readSettings,
+  readCustomDomain,
   updateMCPRedirectExceptions,
   listWorkspaceCopies,
   createWorkspaceCopy,

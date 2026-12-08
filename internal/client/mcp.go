@@ -222,7 +222,7 @@ func addMCPTool[I any](server *mcp.Server, api http.Handler, cfg *appconfig.Publ
 }
 
 type mcpFormsReadInput struct {
-	Op    string         `json:"op" jsonschema:"dashboard, form.get, responses.list, response.get, or events.list"`
+	Op    string         `json:"op" jsonschema:"dashboard, custom_domain.get, form.get, responses.list, response.get, or events.list"`
 	Input map[string]any `json:"input,omitempty" jsonschema:"operation parameters (e.g. form_id, slug, include_unfinished, search, limit, offset)"`
 }
 
@@ -248,7 +248,7 @@ type mcpQueryInput struct {
 }
 
 func addMCPTools(server *mcp.Server, api http.Handler, cfg *appconfig.PublicConfig) {
-	addMCPTool(server, api, cfg, "forms_read", "Read forms dashboard, form details & blocks, responses & drop-off stats, or audit events.", true, func(c *Client, in mcpFormsReadInput) (any, error) {
+	addMCPTool(server, api, cfg, "forms_read", "Read forms dashboard, active custom domain status (custom_domain.get), form details & blocks, responses & drop-off stats, or audit events.", true, func(c *Client, in mcpFormsReadInput) (any, error) {
 		if strings.TrimSpace(in.Op) == "" {
 			return nil, mcpDiagnosticError("invalid_input", "op is required")
 		}

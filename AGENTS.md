@@ -1,6 +1,6 @@
 # PocketContext Forms
 
-Single-owner conversational forms, themes, and responses workspace built as one Go binary (`pocketcontext-forms`) on `pocketcontext-core v0.4.1`, also shipping the Linux/amd64 PocketContext Drop guest (`pocketcontext-forms-drop-linux-amd64`) behind the `linux && forms_drop` build tag. Read `README.md`, `docs/data-model.md`, and `drop/README.md` before changes.
+Single-owner conversational forms, themes, and responses workspace built as one Go binary (`pocketcontext-forms`) on `pocketcontext-core v0.4.2`, also shipping the Linux/amd64 PocketContext Drop guest (`pocketcontext-forms-drop-linux-amd64`) behind the `linux && forms_drop` build tag. Read `README.md`, `docs/data-model.md`, and `drop/README.md` before changes.
 
 - Keep the project to `forms.db`, `storage/`, `pocketcontext-forms.json`, and the binary. Everything machine-specific belongs in the per-machine cache. Never open the synced database directly; always use `pocketcontext-core`'s copy-in + `VACUUM INTO` atomic write-back and explicit `recover`.
 - All server hooks and migrations are native Go (zero PocketBase JSVM / goja; `internal/appconfig/hooks_test.go` enforces it).

@@ -62,6 +62,7 @@ export default function App() {
     completion_rate: 0,
   });
   const [forms, setForms] = useState<FormRecord[]>([]);
+  const [customDomain, setCustomDomain] = useState<string>("");
   const [connection, setConnection] = useState<ConnectionState>({
     kind: "checking",
   });
@@ -162,6 +163,7 @@ export default function App() {
       const res = await api.readDashboard(false);
       setSummary(res.summary);
       setForms(res.forms);
+      setCustomDomain(res.custom_domain || "");
     } catch (e) {
       toast({ title: "Could not load forms", description: String(e) });
     }
@@ -410,6 +412,7 @@ export default function App() {
           {activeFormId ? (
             <FormWorkspace
               formId={activeFormId}
+              customDomain={customDomain}
               tab={activeFormTab}
               onTabChange={(nextTab) => navigateForm(activeFormId, nextTab)}
               onBack={navigateHome}

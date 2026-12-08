@@ -121,9 +121,14 @@ func serveDropBackend(ctx context.Context, mode string, submitCode func(string) 
 	if err != nil {
 		return err
 	}
+	customDomain := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(os.Getenv("DROP_CUSTOM_DOMAIN")), "."))
+	var additionalDomains []string
+	if customDomain != "" && !strings.EqualFold(customDomain, domain) {
+		additionalDomains = []string{customDomain}
+	}
 	return appserver.ServeContext(ctx, p, appserver.ServeOptions{
 		Hosted: true, Headless: true, MCP: true, MCPHandler: newMCPHandler,
-		HTTPSDomain: domain, HostedHTTPAddress: addr, HostedProxy: proxy,
+		HTTPSDomain: domain, AdditionalDomains: additionalDomains, HostedHTTPAddress: addr, HostedProxy: proxy,
 		HostedConfig: &appserver.HostedConfig{
 			IdentityLogin:     identityLogin,
 			IdentityLoginPath: "/api/drop/sign-in",
