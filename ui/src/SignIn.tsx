@@ -5,11 +5,27 @@ import { message } from "./errors";
 import { Button } from "./components/ui/primitives";
 import {
   clearLoginReturn,
+  isDropCallbackHash,
   rememberDropReturn,
   rememberLoginReturn,
   takeDropReturn,
   takeLoginReturn,
 } from "./oauthReturn";
+
+function readDropCallback(): { code: string; state: string } | null {
+  if (typeof window === "undefined") return null;
+  if (isDropCallbackHash(window.location.hash)) {
+    const hashParams = new URLSearchParams(window.location.hash.slice(1));
+    const code = hashParams.get("code");
+    const state = hashParams.get("state");
+    if (code && state) return { code, state };
+  }
+  const searchParams = new URLSearchParams(window.location.search);
+  const code = searchParams.get("code");
+  const state = searchParams.get("state");
+  if (code && state) return { code, state };
+  return null;
+}
 
 export default function SignIn({
   oauthReturn = false,
@@ -22,6 +38,9 @@ export default function SignIn({
   const [error, setError] = useState("");
   const [authMode, setAuthMode] = useState<AuthMode | null>(null);
   const [dropSignIn, setDropSignIn] = useState(false);
+  const [completingDrop, setCompletingDrop] = useState(() =>
+    Boolean(readDropCallback()),
+  );
   const [localTab, setLocalTab] = useState<"password" | "code">("password");
   const [email, setEmail] = useState("");
   const [otpId, setOtpId] = useState("");
@@ -38,9 +57,13 @@ export default function SignIn({
         if (!active) return;
         setAuthMode(res.mode);
         setDropSignIn(res.identitySignIn);
+        if (!res.identitySignIn) setCompletingDrop(false);
       })
       .catch(() => {
-        if (active) setAuthMode("password");
+        if (active) {
+          setCompletingDrop(false);
+          setAuthMode("password");
+        }
       });
     return () => {
       active = false;
@@ -50,26 +73,23 @@ export default function SignIn({
   // Complete Drop federated sign-in callback (#code=...&state=... from response_mode=fragment).
   useEffect(() => {
     if (!dropSignIn || completedDropReturn.current) return;
-    const rawHash = window.location.hash.startsWith("#")
-      ? window.location.hash.slice(1)
-      : "";
-    const hashParams = new URLSearchParams(rawHash);
-    const searchParams = new URLSearchParams(window.location.search);
-    const code = hashParams.get("code") || searchParams.get("code");
-    const state = hashParams.get("state") || searchParams.get("state");
-    if (!code || !state) return;
+    const callback = readDropCallback();
+    if (!callback) {
+      setCompletingDrop(false);
+      return;
+    }
     completedDropReturn.current = true;
+    setCompletingDrop(true);
     const restoredHash = takeDropReturn();
     window.history.replaceState(null, "", window.location.pathname + window.location.search + restoredHash);
     if (restoredHash) onHashRestored?.(restoredHash);
     setBusy(true);
     setError("");
     void api
-      .loginWithDrop(code, state)
+      .loginWithDrop(callback.code, callback.state)
       .catch(() => {
+        setCompletingDrop(false);
         setError("Could not sign in with Drop. Try again or use the email code.");
-      })
-      .finally(() => {
         setBusy(false);
       });
   }, [dropSignIn, onHashRestored]);
@@ -137,6 +157,25 @@ export default function SignIn({
       clearLoginReturn();
     });
   };
+
+  if (completingDrop) {
+    return (
+      <main className="min-h-dvh grid place-items-center p-6 bg-[var(--pc-bg)]">
+        <section
+          className="pc-card w-full max-w-[410px] p-7 space-y-5"
+          aria-labelledby="sign-in-title"
+        >
+          <Brand />
+          <h1 id="sign-in-title" className="sr-only">
+            Sign in
+          </h1>
+          <p role="status" className="text-sm text-[var(--pc-text-muted)]">
+            Signing in with Drop…
+          </p>
+        </section>
+      </main>
+    );
+  }
 
   return (
     <main className="min-h-dvh grid place-items-center p-6 bg-[var(--pc-bg)]">
