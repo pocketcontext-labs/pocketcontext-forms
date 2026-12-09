@@ -32,6 +32,12 @@ export const isSigninHash = (hash: string): boolean =>
 export const isConnectHash = (hash: string): boolean =>
   /^#\/connect(?:\?|$)/.test(hash);
 
+export function isDropCallbackHash(hash: string): boolean {
+  if (!hash.startsWith("#") || hash.startsWith("#/")) return false;
+  const params = new URLSearchParams(hash.slice(1));
+  return Boolean(params.get("code") && params.get("state"));
+}
+
 /** The validated return target of a `#/signin?next=` address. */
 export function oauthTargetFromHash(hash: string): string | null {
   const match = /^#\/signin\?(.*)$/.exec(hash);

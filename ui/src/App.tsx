@@ -24,8 +24,10 @@ import { ConnectView } from "./features/ConnectView";
 import { AllResponsesView } from "./features/AllResponsesView";
 import {
   browserNavigation,
+  isDropCallbackHash,
   isSigninHash,
   oauthTargetFromHash,
+  takeDropReturn,
 } from "./oauthReturn";
 import {
   parseRoute,
@@ -99,6 +101,18 @@ export default function App() {
       window.removeEventListener("hashchange", syncHash);
     };
   }, []);
+
+  // Strip stale Drop SSO callback fragments (#code=...&state=...) when already signed in.
+  useEffect(() => {
+    if (!signedIn || !isDropCallbackHash(hash)) return;
+    const restoredHash = takeDropReturn() || "#/";
+    window.history.replaceState(
+      null,
+      "",
+      window.location.pathname + window.location.search + restoredHash,
+    );
+    setHash(restoredHash);
+  }, [signedIn, hash]);
 
   // Drop invalid #/signin hashes that do not carry a safe same-origin OAuth target.
   useEffect(() => {

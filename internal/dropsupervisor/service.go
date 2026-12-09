@@ -131,7 +131,7 @@ func fromEnvironment() (*service, error) {
 		}
 	}
 	target := &url.URL{Scheme: "http", Host: s.backend}
-	s.proxy = &httputil.ReverseProxy{ModifyResponse: s.durableResponse, ErrorHandler: proxyError, Rewrite: func(p *httputil.ProxyRequest) {
+	s.proxy = &httputil.ReverseProxy{ErrorHandler: proxyError, Rewrite: func(p *httputil.ProxyRequest) {
 		p.SetURL(target)
 		p.Out.Host = p.In.Host
 		peerHost, _, _ := net.SplitHostPort(p.In.RemoteAddr)
@@ -214,6 +214,7 @@ func wait(ctx context.Context, d time.Duration) error {
 
 func (s *service) public(w http.ResponseWriter, r *http.Request) {
 	if strings.HasPrefix(r.URL.Path, "/control/") || strings.HasPrefix(r.URL.Path, "/hooks/") {
+		w.Header().Set("Cache-Control", "no-store")
 		http.NotFound(w, r)
 		return
 	}

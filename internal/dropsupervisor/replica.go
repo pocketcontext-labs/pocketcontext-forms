@@ -38,7 +38,7 @@ const litestreamDigest = "f2d452c1527be81f06d5f135655b81b0e8d9a338cb4c2825cf2243
 // by the sync interval; restore egress scales with the snapshot plus the
 // compacted history after it.
 const (
-	defaultSyncInterval = 10 * time.Second
+	defaultSyncInterval = 1 * time.Second
 	minSyncInterval     = time.Second
 	maxSyncInterval     = 300 * time.Second
 )

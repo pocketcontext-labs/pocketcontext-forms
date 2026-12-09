@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import {
   clearLoginReturn,
   isConnectHash,
+  isDropCallbackHash,
   isSigninHash,
   loginReturnHash,
   oauthTargetFromHash,
@@ -62,5 +63,14 @@ describe("oauthReturn", () => {
     rememberDropReturn(validHash);
     expect(takeDropReturn()).toBe(validHash);
     expect(takeDropReturn()).toBe("");
+  });
+
+  it("detects Drop SSO callback fragment hashes", () => {
+    expect(isDropCallbackHash("#code=abc&state=xyz")).toBe(true);
+    expect(isDropCallbackHash("#state=xyz&code=abc&extra=1")).toBe(true);
+    expect(isDropCallbackHash("#code=abc")).toBe(false);
+    expect(isDropCallbackHash("#/forms/123")).toBe(false);
+    expect(isDropCallbackHash("#/signin?next=%2Foauth%2Fauthorize%3Fa%3D1")).toBe(false);
+    expect(isDropCallbackHash("")).toBe(false);
   });
 });

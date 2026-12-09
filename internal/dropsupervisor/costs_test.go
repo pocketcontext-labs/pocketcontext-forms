@@ -28,7 +28,7 @@ func TestReplicaSyncIntervalSetting(t *testing.T) {
 	// An invalid value never prevents the guest from starting.
 	t.Setenv("DROP_REPLICA_SYNC_INTERVAL", "1h")
 	s := testService(t)
-	if s.syncInterval != defaultSyncInterval || s.status()["replica_sync_interval"] != "10s" {
+	if s.syncInterval != defaultSyncInterval || s.status()["replica_sync_interval"] != "1s" {
 		t.Fatalf("service interval %s", s.syncInterval)
 	}
 }
@@ -56,7 +56,7 @@ dbs:
 		t.Fatalf("config:\n%s", got)
 	}
 	r = &replica{url: "file:///replica"}
-	if got := r.litestreamConfig(); !strings.Contains(got, "sync-interval: 10s\n") || strings.Contains(got, "region") {
+	if got := r.litestreamConfig(); !strings.Contains(got, "sync-interval: 1s\n") || strings.Contains(got, "region") {
 		t.Fatalf("default config:\n%s", got)
 	}
 }
