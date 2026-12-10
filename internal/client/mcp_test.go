@@ -285,7 +285,7 @@ func TestMCPOAuthPageAndDynamicRedirectExceptions(t *testing.T) {
 		t.Fatalf("expected 200 consent page, got %d %s", consent.Code, consent.Body)
 	}
 	body := consent.Body.String()
-	if !strings.Contains(body, `data-signin="/#/signin"`) || !strings.Contains(body, `href="/#/connect"`) || !strings.Contains(body, `class="forms-brand"`) {
+	if !strings.Contains(body, `data-signin="/#/signin"`) || !strings.Contains(body, `href="/#/connect"`) || !strings.Contains(body, `class="product-brand forms-brand"`) {
 		t.Fatalf("consent page missing Forms OAuthPage attributes: %s", body)
 	}
 }
