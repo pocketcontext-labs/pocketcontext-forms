@@ -18,6 +18,8 @@ import (
 
 	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	"github.com/pocketcontext-labs/pocketcontext-core/wakestream"
+	"github.com/pocketcontext-labs/pocketcontext-core/wakewebhook"
 	"golang.org/x/time/rate"
 )
 
@@ -544,6 +546,15 @@ func registerPublicRoutes(e *core.ServeEvent, uiFS fs.FS) {
 		}
 		if err := re.App.Save(resp); err != nil {
 			return re.InternalServerError("Could not save answer.", err)
+		}
+		if body.Complete {
+			wakestream.Ring(re.App, form.Id)
+			wakewebhook.Notify(re.App, wakewebhook.Event{
+				Event:    "response.completed",
+				TopicID:  form.Id,
+				RecordID: resp.Id,
+				Summary:  fmt.Sprintf("New completed response for form %q", form.GetString("title")),
+			})
 		}
 		return re.JSON(http.StatusOK, map[string]any{
 			"ok":     true,

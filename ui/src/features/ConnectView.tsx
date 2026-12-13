@@ -16,6 +16,7 @@ import {
 } from "../api";
 import { message } from "../errors";
 import { CustomDomainCard } from "../components/CustomDomainCard";
+import { WakeWatcherCard, type WakeScopeOption } from "../components/WakeWatcherCard";
 import { Button, Switch, toast } from "../components/ui/primitives";
 
 const CURSOR_CALLBACK_URI = "cursor://anysphere.cursor-mcp/oauth/callback";
@@ -68,14 +69,14 @@ function CopyBox({
   };
 
   return (
-    <div className="flex flex-col sm:flex-row sm:items-center gap-2 rounded-lg border border-[var(--pc-border-strong)] bg-[var(--pc-surface-subtle)] px-3 py-2">
+    <div className="flex items-center justify-between gap-2 rounded-lg border border-[var(--pc-border-strong)] bg-[var(--pc-surface-subtle)] px-3 py-2">
       <code className="flex-1 min-w-0 break-all text-xs sm:text-sm font-mono text-[var(--pc-text)]">
         {value}
       </code>
       <Button
         variant="secondary"
         size="sm"
-        className="self-start sm:self-auto"
+        className="shrink-0"
         onClick={() => void handleCopy()}
       >
         {copied ? <Check size={14} /> : <Copy size={14} />}
@@ -366,6 +367,27 @@ export function ConnectView({
   connection: ConnectionState;
   onRetryConnection: () => void;
 }) {
+  const [formScopes, setFormScopes] = useState<WakeScopeOption[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    api
+      .readDashboard(false)
+      .then((d) => {
+        if (!active) return;
+        setFormScopes(
+          (d.forms || []).map((f) => ({
+            id: f.id,
+            label: f.title || f.slug,
+          })),
+        );
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
+
   return (
     <div className="max-w-3xl mx-auto space-y-6">
       <div>
@@ -397,50 +419,28 @@ export function ConnectView({
 
       {connection.kind === "mcp" && (
         <>
-          <CustomDomainCard
-            subtitle="Serve public forms (/f/slug) on your own domain while Studio & MCP stay private on your Drop origin."
-            originDescription="Drop workspace origin (Studio UI, owner sign-in, and MCP endpoint)."
-            loadDomain={api.readCustomDomain}
-          />
-
-          <section className="pc-card p-4 sm:p-6 space-y-5">
+          <section className="pc-card p-4 sm:p-6 space-y-4">
             <div className="flex items-start gap-3">
               <div className="w-9 h-9 rounded-lg bg-[var(--pc-accent-soft)] text-[var(--pc-accent)] grid place-items-center shrink-0">
                 <Plug size={18} />
               </div>
               <div className="min-w-0">
-                <h2 className="text-base font-semibold">Remote MCP server</h2>
+                <h2 className="text-base font-semibold">1. Connect your AI app (MCP)</h2>
                 <p className="text-xs sm:text-sm text-[var(--pc-text-muted)] mt-0.5">
-                  Paste this URL wherever your AI platform or coding agent asks for a remote MCP
-                  server (Claude, ChatGPT, Cursor, Antigravity, and other OAuth-capable clients).
+                  Add this URL in Grok Bot, Claude, ChatGPT, Cursor, or Antigravity, then approve
+                  access in your browser.
                 </p>
               </div>
             </div>
 
             <CopyBox value={connection.url} label="MCP URL" />
 
-            <ol className="space-y-3 text-sm list-decimal list-inside text-[var(--pc-text)]">
-              <li>
-                <span className="font-medium">Add the MCP server URL</span> in your agent
-                platform. Leave OAuth Client ID and Client Secret blank — dynamic client
-                registration handles authentication automatically.
-              </li>
-              <li>
-                <span className="font-medium">Approve access in this browser</span> when your
-                platform opens the authorization page, using your owner account.
-              </li>
-              <li>
-                <span className="font-medium">Start working with your forms</span> — ask your
-                agent to draft a form, customize its theme, publish it, or analyze responses.
-              </li>
-            </ol>
-
-            <div className="pt-4 border-t border-[var(--pc-border)] space-y-2.5">
-              <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[var(--pc-text-muted)]">
+            <details className="pt-2 border-t border-[var(--pc-border)]">
+              <summary className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[var(--pc-text-muted)] cursor-pointer select-none">
                 <ShieldCheck size={14} />
-                Available MCP tools
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                Available MCP tools ({MCP_TOOLS.length})
+              </summary>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-3">
                 {MCP_TOOLS.map((tool) => (
                   <div
                     key={tool.name}
@@ -455,10 +455,16 @@ export function ConnectView({
                   </div>
                 ))}
               </div>
-            </div>
+            </details>
           </section>
 
+          <WakeWatcherCard scopes={formScopes} />
           <ConnectedAppsCard />
+          <CustomDomainCard
+            subtitle="Serve public forms (/f/slug) on your own domain while Studio & MCP stay private on your Drop origin."
+            originDescription="Drop workspace origin (Studio UI, owner sign-in, and MCP endpoint)."
+            loadDomain={api.readCustomDomain}
+          />
           <MCPRedirectExceptionsCard />
         </>
       )}
@@ -516,6 +522,8 @@ export function ConnectView({
             </details>
           </section>
 
+          <WakeWatcherCard scopes={formScopes} />
+
           <section className="pc-card p-4 sm:p-6 space-y-3">
             <h2 className="text-base font-semibold">Enable remote MCP</h2>
             <p className="text-xs sm:text-sm text-[var(--pc-text-muted)]">
@@ -531,9 +539,11 @@ export function ConnectView({
         </>
       )}
 
-      <section className="pc-card p-4 sm:p-6 space-y-2">
-        <h2 className="text-sm font-semibold">PocketContext & PocketBase APIs</h2>
-        <p className="text-xs text-[var(--pc-text-muted)] leading-relaxed">
+      <details className="pc-card p-4 sm:p-5">
+        <summary className="text-xs font-semibold uppercase tracking-wider text-[var(--pc-text-muted)] cursor-pointer select-none">
+          Developer &amp; API details
+        </summary>
+        <p className="text-xs text-[var(--pc-text-muted)] leading-relaxed mt-2">
           Forms runs on embedded PocketBase with authenticated owner/agent routes (
           <code>/api/forms/read</code>, <code>/api/forms/write</code>,{" "}
           <code>/api/forms/agent-write</code>), read-only SQL and full-text search (
@@ -542,7 +552,7 @@ export function ConnectView({
           ). Generic PocketBase collection REST routes stay closed on the public origin so every
           write is validated, revision-checked, and logged in <code>form_events</code>.
         </p>
-      </section>
+      </details>
     </div>
   );
 }

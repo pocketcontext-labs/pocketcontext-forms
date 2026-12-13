@@ -134,7 +134,8 @@ func (c *PublicConfig) Route(method, path string) bool {
 	if read {
 		switch path {
 		case "/", "/bundle/login", "/bundle/login.js", "/api/bundle/auth-mode",
-			"/api/context/schema", "/api/realtime", "/api/forms/portable-backup":
+			"/api/context/schema", "/api/realtime", "/api/forms/portable-backup",
+			"/api/forms/wake-status", "/api/forms/wake-webhook", "/.well-known/drop/wake":
 			return true
 		}
 		if strings.HasPrefix(path, "/assets/") && appserver.ReaderAssetName(strings.TrimPrefix(path, "/assets/")) {
@@ -160,7 +161,11 @@ func (c *PublicConfig) Route(method, path string) bool {
 			"/api/forms/read",
 			"/api/forms/write",
 			"/api/forms/agent-write",
-			"/api/forms/asset":
+			"/api/forms/asset",
+			"/api/forms/wake-token",
+			"/api/forms/wake-test",
+			"/api/forms/wake-webhook",
+			"/api/forms/wake-webhook-test":
 			return true
 		}
 		if publicFormPostPath.MatchString(path) {

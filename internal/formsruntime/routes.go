@@ -12,6 +12,8 @@ import (
 	"ganigeorgiev.com/pocketbase/pocketbase/apis"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/pocketcontext-labs/pocketcontext-core/appserver"
+	"github.com/pocketcontext-labs/pocketcontext-core/wakestream"
+	"github.com/pocketcontext-labs/pocketcontext-core/wakewebhook"
 	assets "github.com/pocketcontext-labs/pocketcontext-forms"
 )
 
@@ -23,6 +25,18 @@ func Register(app core.App, ctx appserver.RegisterContext) error {
 	projectDir := filepath.Dir(ctx.Project.DB)
 	app.Store().Set(portableBackupProjectStore, ctx.Project)
 
+	wakeBroker := wakestream.New(wakestream.Config{
+		KeyPath:        filepath.Join(ctx.Project.Cache, "forms-wake.key"),
+		IsCustomDomain: isCustomDomainRequest,
+	})
+	wakeBroker.Attach(app)
+
+	wakeHook := wakewebhook.New(wakewebhook.Config{
+		StorePath: filepath.Join(ctx.Project.Cache, "forms-wake-webhook.json"),
+		AppName:   "forms",
+	})
+	wakeHook.Attach(app)
+
 	uiFS, err := fs.Sub(assets.Assets, "ui/dist")
 	if err != nil {
 		uiFS = assets.Assets
@@ -31,6 +45,12 @@ func Register(app core.App, ctx appserver.RegisterContext) error {
 	app.OnServe().BindFunc(func(e *core.ServeEvent) error {
 		bindCustomDomainGuard(e)
 		registerAuthenticatedRoutes(e)
+		if err := wakeBroker.RegisterRoutes(e, "/api/forms"); err != nil {
+			return err
+		}
+		if err := wakeHook.RegisterRoutes(e, "/api/forms"); err != nil {
+			return err
+		}
 		registerAssetRoutes(e, projectDir)
 		registerPortableBackupRoute(e)
 		registerPublicRoutes(e, uiFS)

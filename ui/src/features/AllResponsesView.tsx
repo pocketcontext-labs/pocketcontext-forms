@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import {
   Archive,
   ArrowUpRight,
+  ChevronRight,
   Download,
   Inbox,
   Search,
@@ -324,7 +325,53 @@ export function AllResponsesView({
         </div>
       ) : (
         <div className="pc-card overflow-hidden">
-          <div className="overflow-x-auto">
+          {/* Mobile card list */}
+          <div className="sm:hidden divide-y divide-[var(--pc-border)]">
+            {responses.map((r) => {
+              const preview = answerPreview(r);
+              const emptyPreview = preview === "No answers yet";
+              return (
+                <button
+                  key={r.id}
+                  type="button"
+                  onClick={() => setDetail(r)}
+                  className="w-full text-left p-4 bg-transparent border-0 cursor-pointer hover:bg-[var(--pc-surface-subtle)]/60 active:bg-[var(--pc-surface-subtle)] transition-colors space-y-1.5"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-medium text-sm text-[var(--pc-text)] truncate min-w-0">
+                      {r.form_title || "Untitled form"}
+                    </span>
+                    <span
+                      className={`pc-chip shrink-0 ${
+                        r.status === "completed" ? "pc-chip--published" : "pc-chip--draft"
+                      }`}
+                    >
+                      {r.status === "completed" ? "Completed" : "Unfinished"}
+                    </span>
+                  </div>
+                  <div
+                    className={`text-sm line-clamp-2 break-words ${
+                      emptyPreview ? "text-[var(--pc-text-muted)] italic" : "text-[var(--pc-text)]"
+                    }`}
+                  >
+                    {preview}
+                  </div>
+                  <div className="flex items-center justify-between gap-2 text-xs text-[var(--pc-text-muted)] pt-0.5">
+                    <span className="font-mono truncate min-w-0">
+                      {r.form_slug ? `/f/${r.form_slug}` : ""}
+                    </span>
+                    <span className="inline-flex items-center gap-1 shrink-0 tabular-nums">
+                      {formatDateTime(r.completed_at || r.started_at)}
+                      <ChevronRight size={14} className="opacity-60" />
+                    </span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Desktop table */}
+          <div className="hidden sm:block overflow-x-auto">
             <table className="w-full text-left border-collapse text-sm">
               <thead>
                 <tr className="border-b border-[var(--pc-border)] text-xs uppercase tracking-wider text-[var(--pc-text-muted)] bg-[var(--pc-surface-subtle)]">

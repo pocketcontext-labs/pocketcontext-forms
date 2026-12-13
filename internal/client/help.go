@@ -71,6 +71,9 @@ var commandHelp = map[string]helpEntry{
 	"search": {"search TERMS [--index forms|blocks|responses] [--limit N] [--offset N --generation G]",
 		"Full-text search across forms, blocks, or responses (1-16 terms). Prints {\"query\", \"generation\", \"results\", \"hasMore\", \"nextOffset\"}. Pass the returned generation with --offset; a generation conflict (exit 4) means the index changed.",
 		"pocketcontext-forms search \"feedback\" --index forms --limit 10"},
+	"watch": {"watch [--db PATH | --url URL] [--wake-token TOKEN] [--topic FORM_ID] [--runner claude|codex|agy|tmux|exec] [--mcp-server NAME] [--cmd CMD] [--cwd DIR] [--allow-all] [--dry-run] [--once]",
+		"Listen on the zero-wake SSE doorbell (/.well-known/drop/wake) and invoke a local agent runner whenever a respondent completes a form, without polling or waking a sleeping Drop microVM.",
+		"pocketcontext-forms watch --url https://forms.example.store --wake-token \"$TOKEN\" --runner claude"},
 }
 
 // printHelp prints the help of one command, or the overview for "".

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Archive, Download, Search, X } from "lucide-react";
+import { Archive, ChevronRight, Download, Search, X } from "lucide-react";
 import { api } from "../api";
 import {
   AlertDialog,
@@ -186,8 +186,59 @@ export function ResponsesTab({
             No responses yet.
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-sm">
+          <>
+            {/* Mobile card list */}
+            <div className="sm:hidden divide-y divide-[var(--pc-border)]">
+              {responses.map((r) => {
+                const answered = questions
+                  .map((q) => ({
+                    id: q.id,
+                    title: q.title || q.type,
+                    value: formatAnswerDisplay(r.answers[q.id]),
+                  }))
+                  .filter((item) => item.value && item.value !== "—")
+                  .slice(0, 2);
+                return (
+                  <button
+                    key={r.id}
+                    type="button"
+                    onClick={() => setDetail(r)}
+                    className="w-full text-left p-4 bg-transparent border-0 cursor-pointer hover:bg-[var(--pc-surface-subtle)]/60 active:bg-[var(--pc-surface-subtle)] transition-colors space-y-2"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs text-[var(--pc-text-muted)] tabular-nums">
+                        {formatDateTime(r.completed_at || r.started_at)}
+                      </span>
+                      <span className="inline-flex items-center gap-1.5 shrink-0">
+                        <span
+                          className={`pc-chip ${
+                            r.status === "completed"
+                              ? "pc-chip--published"
+                              : "pc-chip--draft"
+                          }`}
+                        >
+                          {r.status === "completed" ? "Completed" : "Unfinished"}
+                        </span>
+                        <ChevronRight size={14} className="text-[var(--pc-text-muted)] opacity-60" />
+                      </span>
+                    </div>
+                    {answered.length > 0 ? (
+                      <div className="text-sm text-[var(--pc-text)] line-clamp-2 break-words">
+                        {answered.map((a) => a.value).join(" · ")}
+                      </div>
+                    ) : (
+                      <div className="text-sm text-[var(--pc-text-muted)] italic">
+                        No answers yet
+                      </div>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Desktop table */}
+            <div className="hidden sm:block overflow-x-auto">
+              <table className="w-full text-left border-collapse text-sm">
               <thead>
                 <tr className="border-b border-[var(--pc-border)] text-xs uppercase tracking-wider text-[var(--pc-text-muted)] bg-[var(--pc-surface-subtle)]">
                   <th className="py-3 px-4 font-medium whitespace-nowrap">Date</th>
@@ -252,6 +303,7 @@ export function ResponsesTab({
               </tbody>
             </table>
           </div>
+          </>
         )}
       </div>
 
