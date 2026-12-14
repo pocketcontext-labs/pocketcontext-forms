@@ -206,8 +206,9 @@ func handleReadCtx(ctx context.Context, app core.App, op string, input map[strin
 	switch op {
 	case "custom_domain.get":
 		return map[string]any{
-			"hostname":   runtimeCustomDomain(),
-			"manage_url": strings.TrimSpace(os.Getenv("DROP_APP_MANAGE_URL")),
+			"hostname":    runtimeCustomDomain(),
+			"manage_url":  strings.TrimSpace(os.Getenv("DROP_APP_MANAGE_URL")),
+			"support_url": strings.TrimSpace(os.Getenv("DROP_APP_SUPPORT_URL")),
 		}, nil
 
 	case "dashboard":
