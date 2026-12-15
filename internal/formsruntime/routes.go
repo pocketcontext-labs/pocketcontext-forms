@@ -11,6 +11,7 @@ import (
 
 	"ganigeorgiev.com/pocketbase/pocketbase/apis"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/hook"
 	"github.com/pocketcontext-labs/pocketcontext-core/appserver"
 	"github.com/pocketcontext-labs/pocketcontext-core/wakestream"
 	"github.com/pocketcontext-labs/pocketcontext-core/wakewebhook"
@@ -68,22 +69,31 @@ func isCustomDomainRequest(r *http.Request) bool {
 	if idx := strings.IndexByte(host, ':'); idx >= 0 {
 		host = host[:idx]
 	}
+	host = strings.TrimSuffix(host, ".")
 	return host == custom
 }
 
 func bindCustomDomainGuard(e *core.ServeEvent) {
-	e.Router.BindFunc(func(re *core.RequestEvent) error {
-		if !isCustomDomainRequest(re.Request) {
-			return re.Next()
-		}
-		p := re.Request.URL.Path
-		if p == "/up" ||
-			strings.HasPrefix(p, "/f/") ||
-			strings.HasPrefix(p, "/api/forms/public/") ||
-			strings.HasPrefix(p, "/assets/") {
-			return re.Next()
-		}
-		return re.NotFoundError("Not found.", nil)
+	e.Router.Bind(&hook.Handler[*core.RequestEvent]{
+		Id:       "formsCustomDomainGuard",
+		Priority: -1100,
+		Func: func(re *core.RequestEvent) error {
+			if !isCustomDomainRequest(re.Request) {
+				return re.Next()
+			}
+			p := re.Request.URL.Path
+			if p == "/up" ||
+				strings.HasPrefix(p, "/f/") ||
+				strings.HasPrefix(p, "/api/forms/public/") ||
+				strings.HasPrefix(p, "/assets/") {
+				return re.Next()
+			}
+			re.Response.Header().Set("Cache-Control", "no-store")
+			re.Response.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			re.Response.WriteHeader(http.StatusNotFound)
+			_, err := re.Response.Write([]byte("404 page not found\n"))
+			return err
+		},
 	})
 }
 
