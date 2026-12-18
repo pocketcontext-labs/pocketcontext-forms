@@ -558,3 +558,252 @@ func TestCustomThemeValidationThemeCSSAndBackup(t *testing.T) {
 		t.Fatalf("expected neutral 404 for archived form theme.css, got %d %q", archCSS.Code, archCSS.Body.String())
 	}
 }
+
+func TestValidateAnswerRules(t *testing.T) {
+	// Missing and whitespace-only values on required fields are rejected.
+	for _, tc := range []struct {
+		name      string
+		blockType string
+		opts      BlockOptions
+		val       any
+	}{
+		{"short_text nil", "short_text", BlockOptions{MaxLength: 20}, nil},
+		{"short_text empty", "short_text", BlockOptions{MaxLength: 20}, ""},
+		{"short_text spaces", "short_text", BlockOptions{MaxLength: 20}, "   \t\n  "},
+		{"long_text spaces", "long_text", BlockOptions{MaxLength: 50}, "   "},
+		{"email spaces", "email", BlockOptions{}, "   "},
+		{"multiple_choice empty", "multiple_choice", BlockOptions{Choices: []string{"A", "B"}}, ""},
+		{"checkboxes empty", "checkboxes", BlockOptions{Choices: []string{"A", "B"}}, []any{}},
+		{"checkboxes blank element", "checkboxes", BlockOptions{}, []any{"   "}},
+	} {
+		if _, err := ValidateAnswer(tc.blockType, true, tc.opts, tc.val); err == nil {
+			t.Fatalf("%s: expected error for required empty/blank value, got nil", tc.name)
+		}
+	}
+
+	// Format, choice membership, calendar date, and maxLength checks.
+	if _, err := ValidateAnswer("short_text", true, BlockOptions{MaxLength: 5}, "abcdef"); err == nil {
+		t.Fatalf("expected error for short_text exceeding maxLength")
+	}
+	if _, err := ValidateAnswer("short_text", true, BlockOptions{MaxLength: 5}, "héllo"); err != nil {
+		t.Fatalf("expected 5-rune UTF-8 string to pass maxLength=5, got %v", err)
+	}
+	if _, err := ValidateAnswer("email", true, BlockOptions{}, "not-an-email"); err == nil {
+		t.Fatalf("expected error for invalid email")
+	}
+	if cleaned, err := ValidateAnswer("email", true, BlockOptions{}, "  ada@example.test "); err != nil || cleaned != "ada@example.test" {
+		t.Fatalf("expected trimmed valid email, got %v (%v)", cleaned, err)
+	}
+	if _, err := ValidateAnswer("multiple_choice", true, BlockOptions{Choices: []string{"Small", "Enterprise"}}, "Invalid"); err == nil {
+		t.Fatalf("expected error for invalid multiple_choice option")
+	}
+	if _, err := ValidateAnswer("checkboxes", true, BlockOptions{Choices: []string{"A", "B"}}, []any{"A", "C"}); err == nil {
+		t.Fatalf("expected error for invalid checkboxes option")
+	}
+	for _, badDate := range []string{"2026-02-30", "2026-99-99", "not-a-date"} {
+		if _, err := ValidateAnswer("date", true, BlockOptions{}, badDate); err == nil {
+			t.Fatalf("expected error for invalid date %q", badDate)
+		}
+	}
+	if cleaned, err := ValidateAnswer("date", true, BlockOptions{}, "2026-12-17"); err != nil || cleaned != "2026-12-17" {
+		t.Fatalf("expected valid date, got %v (%v)", cleaned, err)
+	}
+}
+
+func TestPublicCompletionValidation(t *testing.T) {
+	h := newFormsHarness(t)
+
+	// Create and publish a classic form with required questions across types + optional question.
+	createBody := `{
+		"op": "form.create",
+		"input": {
+			"title": "Enterprise Flow",
+			"slug": "enterprise-flow",
+			"theme": "paper",
+			"settings": {"layout": "classic"},
+			"blocks": [
+				{"type": "welcome", "title": "Request access"},
+				{"type": "short_text", "title": "Full name", "required": true, "options": {"maxLength": 40}},
+				{"type": "email", "title": "Work email", "required": true},
+				{"type": "multiple_choice", "title": "Team size", "required": true, "options": {"choices": ["1-10", "11-50", "50+"]}},
+				{"type": "long_text", "title": "Use case", "required": true, "options": {"maxLength": 200}},
+				{"type": "short_text", "title": "Notes", "required": false},
+				{"type": "end", "title": "Thanks"}
+			]
+		}
+	}`
+	cr := h.do("POST", "/api/forms/write", h.token, createBody, nil)
+	if cr.Code != 200 {
+		t.Fatalf("create failed: %d %s", cr.Code, cr.Body)
+	}
+	var created struct {
+		Form struct {
+			ID string `json:"id"`
+		} `json:"form"`
+		Blocks []struct {
+			ID   string `json:"id"`
+			Type string `json:"type"`
+		} `json:"blocks"`
+	}
+	if err := json.Unmarshal(cr.Body.Bytes(), &created); err != nil {
+		t.Fatal(err)
+	}
+	welcomeID := created.Blocks[0].ID
+	nameID := created.Blocks[1].ID
+	emailID := created.Blocks[2].ID
+	choiceID := created.Blocks[3].ID
+	useCaseID := created.Blocks[4].ID
+	notesID := created.Blocks[5].ID
+	endID := created.Blocks[6].ID
+
+	if pub := h.do("POST", "/api/forms/write", h.token, `{"op":"form.publish","input":{"form_id":"`+created.Form.ID+`"}}`, nil); pub.Code != 200 {
+		t.Fatalf("publish failed: %d %s", pub.Code, pub.Body)
+	}
+
+	startResp := func(slug string) (string, map[string]string) {
+		t.Helper()
+		res := h.do("POST", "/api/forms/public/"+slug+"/start", "", `{}`, nil)
+		if res.Code != 200 {
+			t.Fatalf("start %s failed: %d %s", slug, res.Code, res.Body)
+		}
+		var out struct {
+			ResponseID string `json:"response_id"`
+			Token      string `json:"token"`
+		}
+		if err := json.Unmarshal(res.Body.Bytes(), &out); err != nil {
+			t.Fatal(err)
+		}
+		return out.ResponseID, map[string]string{"X-Forms-Response-Token": out.Token}
+	}
+
+	assertStatus := func(respID, wantStatus string) *core.Record {
+		t.Helper()
+		rec, err := h.app.FindRecordById("form_responses", respID)
+		if err != nil {
+			t.Fatalf("find response %s: %v", respID, err)
+		}
+		if rec.GetString("status") != wantStatus {
+			t.Fatalf("response %s status = %q, want %q (answers=%s)", respID, rec.GetString("status"), wantStatus, rec.GetString("answers_json"))
+		}
+		return rec
+	}
+
+	// 1. Direct empty completion bypasses MUST all be rejected with 400 and leave response "started".
+	r1, tok1 := startResp("enterprise-flow")
+	for _, payload := range []string{
+		`{"response_id":"` + r1 + `","complete":true}`,
+		`{"response_id":"` + r1 + `","answers":{},"complete":true}`,
+		`{"response_id":"` + r1 + `","block_id":"","value":null,"complete":true}`,
+		`{"response_id":"` + r1 + `","block_id":"` + welcomeID + `","value":null,"complete":true}`,
+		`{"response_id":"` + r1 + `","block_id":"` + endID + `","value":null,"complete":true}`,
+		`{"response_id":"` + r1 + `","block_id":"` + notesID + `","value":"optional only","complete":true}`,
+		`{"response_id":"` + r1 + `","block_id":"` + nameID + `","value":"Ada","complete":true}`,
+		// Ambiguous answers + block_id and no-op payload rejected.
+		`{"response_id":"` + r1 + `","block_id":"` + nameID + `","value":"Ada","answers":{"` + nameID + `":"Ada"}}`,
+		`{"response_id":"` + r1 + `"}`,
+	} {
+		res := h.do("POST", "/api/forms/public/enterprise-flow/answer", "", payload, tok1)
+		if res.Code != 400 {
+			t.Fatalf("payload %s: expected 400, got %d %s", payload, res.Code, res.Body)
+		}
+		rec := assertStatus(r1, "started")
+		if rec.GetString("completed_at") != "" {
+			t.Fatalf("payload %s mutated completed_at: %q", payload, rec.GetString("completed_at"))
+		}
+	}
+
+	// 2. Whitespace-only values, invalid email, invalid multiple_choice, and non-question keys in batch answers are rejected.
+	for _, payload := range []string{
+		`{"response_id":"` + r1 + `","answers":{"` + nameID + `":"   ","` + emailID + `":"ada@example.test","` + choiceID + `":"1-10","` + useCaseID + `":"Need forms"},"complete":true}`,
+		`{"response_id":"` + r1 + `","answers":{"` + nameID + `":"Ada","` + emailID + `":"bad-email","` + choiceID + `":"1-10","` + useCaseID + `":"Need forms"},"complete":true}`,
+		`{"response_id":"` + r1 + `","answers":{"` + nameID + `":"Ada","` + emailID + `":"ada@example.test","` + choiceID + `":"NotAChoice","` + useCaseID + `":"Need forms"},"complete":true}`,
+		`{"response_id":"` + r1 + `","answers":{"` + welcomeID + `":"hi","` + nameID + `":"Ada","` + emailID + `":"ada@example.test","` + choiceID + `":"1-10","` + useCaseID + `":"Need forms"},"complete":true}`,
+	} {
+		res := h.do("POST", "/api/forms/public/enterprise-flow/answer", "", payload, tok1)
+		if res.Code != 400 {
+			t.Fatalf("invalid batch payload %s: expected 400, got %d %s", payload, res.Code, res.Body)
+		}
+		assertStatus(r1, "started")
+	}
+
+	// 3. Valid classic batch completion succeeds (optional notes omitted) and sets deterministic last_block_id.
+	validBatch := `{"response_id":"` + r1 + `","answers":{"` + nameID + `":"Ada Lovelace","` + emailID + `":"ada@example.test","` + choiceID + `":"11-50","` + useCaseID + `":"Enterprise rollout","` + notesID + `":null},"complete":true}`
+	if okRes := h.do("POST", "/api/forms/public/enterprise-flow/answer", "", validBatch, tok1); okRes.Code != 200 {
+		t.Fatalf("valid batch completion failed: %d %s", okRes.Code, okRes.Body)
+	}
+	rec1 := assertStatus(r1, "completed")
+	if rec1.GetString("last_block_id") != notesID {
+		t.Fatalf("expected deterministic last_block_id=%q, got %q", notesID, rec1.GetString("last_block_id"))
+	}
+	// Editing or re-completing after completion returns 409.
+	if again := h.do("POST", "/api/forms/public/enterprise-flow/answer", "", `{"response_id":"`+r1+`","complete":true}`, tok1); again.Code != 409 {
+		t.Fatalf("expected 409 on re-completion, got %d %s", again.Code, again.Body)
+	}
+
+	// 4. Incremental single-block saves followed by separate completion call (once all required answers are persisted) succeed.
+	r2, tok2 := startResp("enterprise-flow")
+	for _, p := range []string{
+		`{"response_id":"` + r2 + `","block_id":"` + nameID + `","value":"Grace Hopper"}`,
+		`{"response_id":"` + r2 + `","block_id":"` + emailID + `","value":"grace@example.test"}`,
+		`{"response_id":"` + r2 + `","block_id":"` + choiceID + `","value":"50+"}`,
+	} {
+		if res := h.do("POST", "/api/forms/public/enterprise-flow/answer", "", p, tok2); res.Code != 200 {
+			t.Fatalf("incremental save failed: %d %s", res.Code, res.Body)
+		}
+	}
+	// Still missing useCaseID -> completion fails with 400.
+	if missing := h.do("POST", "/api/forms/public/enterprise-flow/answer", "", `{"response_id":"`+r2+`","complete":true}`, tok2); missing.Code != 400 {
+		t.Fatalf("expected 400 when 1 required block still missing, got %d %s", missing.Code, missing.Body)
+	}
+	// Saving last required question without complete, then completing with empty payload succeeds.
+	if last := h.do("POST", "/api/forms/public/enterprise-flow/answer", "", `{"response_id":"`+r2+`","block_id":"`+useCaseID+`","value":"Compiler forms"}`, tok2); last.Code != 200 {
+		t.Fatalf("last incremental save failed: %d %s", last.Code, last.Body)
+	}
+	if comp := h.do("POST", "/api/forms/public/enterprise-flow/answer", "", `{"response_id":"`+r2+`","complete":true}`, tok2); comp.Code != 200 {
+		t.Fatalf("completion after all required answers persisted failed: %d %s", comp.Code, comp.Body)
+	}
+	assertStatus(r2, "completed")
+
+	// 5. Archiving a required block mid-response allows completion without answering it, and rejects answers targeting it.
+	r3, tok3 := startResp("enterprise-flow")
+	if arch := h.do("POST", "/api/forms/write", h.token, `{"op":"block.archive","input":{"block_id":"`+useCaseID+`"}}`, nil); arch.Code != 200 {
+		t.Fatalf("archive block failed: %d %s", arch.Code, arch.Body)
+	}
+	if archivedAns := h.do("POST", "/api/forms/public/enterprise-flow/answer", "", `{"response_id":"`+r3+`","block_id":"`+useCaseID+`","value":"stale"}`, tok3); archivedAns.Code != 400 {
+		t.Fatalf("expected 400 answering archived block, got %d %s", archivedAns.Code, archivedAns.Body)
+	}
+	if okWithoutArchived := h.do("POST", "/api/forms/public/enterprise-flow/answer", "", `{"response_id":"`+r3+`","answers":{"`+nameID+`":"Linus","`+emailID+`":"linus@example.test","`+choiceID+`":"1-10"},"complete":true}`, tok3); okWithoutArchived.Code != 200 {
+		t.Fatalf("expected completion to succeed when archived block omitted, got %d %s", okWithoutArchived.Code, okWithoutArchived.Body)
+	}
+	assertStatus(r3, "completed")
+
+	// 6. Zero-question form ([welcome, end]) still allows empty complete=true (conversational runner compatibility).
+	zeroCreate := h.do("POST", "/api/forms/write", h.token, `{
+		"op": "form.create",
+		"input": {
+			"title": "Announcement",
+			"slug": "announcement-only",
+			"blocks": [
+				{"type": "welcome", "title": "Hello"},
+				{"type": "end", "title": "Done"}
+			]
+		}
+	}`, nil)
+	if zeroCreate.Code != 200 {
+		t.Fatalf("zero-question form create failed: %d %s", zeroCreate.Code, zeroCreate.Body)
+	}
+	var zf struct {
+		Form struct {
+			ID string `json:"id"`
+		} `json:"form"`
+	}
+	_ = json.Unmarshal(zeroCreate.Body.Bytes(), &zf)
+	if pub := h.do("POST", "/api/forms/write", h.token, `{"op":"form.publish","input":{"form_id":"`+zf.Form.ID+`"}}`, nil); pub.Code != 200 {
+		t.Fatalf("publish zero-question form failed: %d %s", pub.Code, pub.Body)
+	}
+	r4, tok4 := startResp("announcement-only")
+	if okZero := h.do("POST", "/api/forms/public/announcement-only/answer", "", `{"response_id":"`+r4+`","block_id":"","value":null,"complete":true}`, tok4); okZero.Code != 200 {
+		t.Fatalf("expected 200 completing zero-question form, got %d %s", okZero.Code, okZero.Body)
+	}
+	assertStatus(r4, "completed")
+}

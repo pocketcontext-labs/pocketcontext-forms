@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 )
@@ -520,10 +521,17 @@ func ValidateAnswer(blockType string, required bool, opts BlockOptions, val any)
 
 	case "date":
 		s, ok := val.(string)
-		if !ok || !datePattern.MatchString(strings.TrimSpace(s)) {
+		if !ok {
 			return nil, errors.New("enter a valid date (YYYY-MM-DD)")
 		}
-		return strings.TrimSpace(s), nil
+		trimmed := strings.TrimSpace(s)
+		if !datePattern.MatchString(trimmed) {
+			return nil, errors.New("enter a valid date (YYYY-MM-DD)")
+		}
+		if _, err := time.Parse("2006-01-02", trimmed); err != nil {
+			return nil, errors.New("enter a valid date (YYYY-MM-DD)")
+		}
+		return trimmed, nil
 
 	case "multiple_choice", "dropdown":
 		s, ok := val.(string)
@@ -559,6 +567,9 @@ func ValidateAnswer(blockType string, required bool, opts BlockOptions, val any)
 			return nil, errors.New("too many selections")
 		}
 		for _, s := range out {
+			if strings.TrimSpace(s) == "" {
+				return nil, errors.New("chosen option is not valid")
+			}
 			if len(opts.Choices) > 0 && !slices.Contains(opts.Choices, s) {
 				return nil, errors.New("chosen option is not valid")
 			}

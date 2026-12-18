@@ -366,7 +366,7 @@ func registerPublicRoutes(e *core.ServeEvent, uiFS fs.FS) {
 		// Silent honeypot sink: bots filling hidden _hp get a plausible dummy token without DB writes.
 		if strings.TrimSpace(body.Honeypot) != "" {
 			return re.JSON(http.StatusOK, map[string]any{
-				"response_id": "hp" + randomHex(6),
+				"response_id": "hp_" + randomHex(6),
 				"token":       randomHex(32),
 			})
 		}
@@ -432,60 +432,107 @@ func registerPublicRoutes(e *core.ServeEvent, uiFS fs.FS) {
 		if err := json.NewDecoder(re.Request.Body).Decode(&body); err != nil {
 			return re.BadRequestError("Invalid JSON body.", err)
 		}
-		if strings.TrimSpace(body.Honeypot) != "" || strings.HasPrefix(body.ResponseID, "hp") {
+		if strings.TrimSpace(body.Honeypot) != "" || strings.HasPrefix(body.ResponseID, "hp_") {
 			return re.JSON(http.StatusOK, map[string]any{"ok": true, "status": "completed"})
 		}
-		if strings.TrimSpace(body.ResponseID) == "" {
+		respID := strings.TrimSpace(body.ResponseID)
+		if respID == "" {
 			return re.BadRequestError("response_id is required.", nil)
+		}
+		bid := strings.TrimSpace(body.BlockID)
+		if len(body.Answers) > 0 && bid != "" {
+			return re.BadRequestError("Provide either answers or block_id, not both.", nil)
+		}
+		if len(body.Answers) == 0 && bid == "" && !body.Complete {
+			return re.BadRequestError("Provide answers, block_id, or complete.", nil)
 		}
 
 		form, err := findPublishedFormBySlug(re.App, slug)
 		if err != nil {
 			return re.NotFoundError("This form is not open.", nil)
 		}
-		resp, err := re.App.FindFirstRecordByFilter(
-			"form_responses",
-			"id = {:id} && form_id = {:fid} && archived_at = ''",
-			dbx.Params{"id": strings.TrimSpace(body.ResponseID), "fid": form.Id},
-		)
-		if err != nil {
-			return re.NotFoundError("Response not found.", nil)
-		}
-		expectedHash := resp.GetString("token_hash")
-		actualHash := hashToken(token)
-		if len(expectedHash) != len(actualHash) || subtle.ConstantTimeCompare([]byte(expectedHash), []byte(actualHash)) != 1 {
-			return re.UnauthorizedError("Invalid response token.", nil)
-		}
-		if resp.GetString("status") == "completed" {
-			return re.Error(http.StatusConflict, "This response is already completed.", nil)
-		}
 
-		answers := map[string]any{}
-		if raw := resp.GetString("answers_json"); raw != "" {
-			_ = json.Unmarshal([]byte(raw), &answers)
-		}
-		if len(body.Answers) > 0 {
-			activeBlocks, err := findActiveBlocks(re.App, form.Id)
+		actualHash := hashToken(token)
+		var savedRespID, savedStatus string
+		err = re.App.RunInTransaction(func(tx core.App) error {
+			resp, err := tx.FindFirstRecordByFilter(
+				"form_responses",
+				"id = {:id} && form_id = {:fid} && archived_at = ''",
+				dbx.Params{"id": respID, "fid": form.Id},
+			)
 			if err != nil {
-				return re.InternalServerError("Could not load form questions.", err)
+				return notFound("Response not found.")
+			}
+			expectedHash := resp.GetString("token_hash")
+			if len(expectedHash) != len(actualHash) || subtle.ConstantTimeCompare([]byte(expectedHash), []byte(actualHash)) != 1 {
+				return &apiError{Status: http.StatusUnauthorized, Message: "Invalid response token."}
+			}
+			if resp.GetString("status") == "completed" {
+				return conflict("This response is already completed.")
+			}
+
+			answers := map[string]any{}
+			if raw := resp.GetString("answers_json"); raw != "" {
+				_ = json.Unmarshal([]byte(raw), &answers)
+			}
+
+			activeBlocks, err := findActiveBlocks(tx, form.Id)
+			if err != nil {
+				return err
 			}
 			byID := make(map[string]*core.Record, len(activeBlocks))
 			for _, b := range activeBlocks {
 				byID[b.Id] = b
 			}
-			for bid, val := range body.Answers {
-				block := byID[strings.TrimSpace(bid)]
+
+			if len(body.Answers) > 0 {
+				touched := make(map[string]bool, len(body.Answers))
+				for rawBID, val := range body.Answers {
+					block := byID[strings.TrimSpace(rawBID)]
+					if block == nil {
+						return badReq("Block does not belong to this form.")
+					}
+					if !IsQuestionBlock(block.GetString("type")) {
+						return badReq("Block is not a question.")
+					}
+					cleaned, err := ValidateAnswer(
+						block.GetString("type"),
+						block.GetBool("required"),
+						ParseBlockOptions(block.GetString("options_json")),
+						val,
+					)
+					if err != nil {
+						return badReq(err.Error())
+					}
+					if cleaned == nil {
+						delete(answers, block.Id)
+					} else {
+						answers[block.Id] = cleaned
+					}
+					touched[block.Id] = true
+				}
+				// Update last_block_id deterministically in block position order.
+				for _, b := range activeBlocks {
+					if touched[b.Id] {
+						resp.Set("last_block_id", b.Id)
+					}
+				}
+			} else if bid != "" {
+				block := byID[bid]
 				if block == nil {
-					return re.BadRequestError("Block does not belong to this form.", nil)
+					return badReq("Block does not belong to this form.")
+				}
+				if !IsQuestionBlock(block.GetString("type")) {
+					return badReq("Block is not a question.")
 				}
 				cleaned, err := ValidateAnswer(
 					block.GetString("type"),
 					block.GetBool("required"),
 					ParseBlockOptions(block.GetString("options_json")),
-					val,
+					body.Value,
 				)
 				if err != nil {
-					return re.BadRequestError(err.Error(), nil)
+					return badReq(err.Error())
 				}
 				if cleaned == nil {
 					delete(answers, block.Id)
@@ -494,71 +541,64 @@ func registerPublicRoutes(e *core.ServeEvent, uiFS fs.FS) {
 				}
 				resp.Set("last_block_id", block.Id)
 			}
+
 			if body.Complete {
 				for _, block := range activeBlocks {
-					if !IsQuestionBlock(block.GetString("type")) || !block.GetBool("required") {
+					if !IsQuestionBlock(block.GetString("type")) {
 						continue
 					}
-					if _, err := ValidateAnswer(
+					val, exists := answers[block.Id]
+					if !block.GetBool("required") && !exists {
+						continue
+					}
+					cleaned, err := ValidateAnswer(
 						block.GetString("type"),
-						true,
+						block.GetBool("required"),
 						ParseBlockOptions(block.GetString("options_json")),
-						answers[block.Id],
-					); err != nil {
-						return re.BadRequestError(err.Error(), nil)
+						val,
+					)
+					if err != nil {
+						return badReq(err.Error())
+					}
+					if cleaned == nil {
+						delete(answers, block.Id)
+					} else {
+						answers[block.Id] = cleaned
 					}
 				}
 			}
-		} else if bid := strings.TrimSpace(body.BlockID); bid != "" {
-			block, err := re.App.FindFirstRecordByFilter(
-				"form_blocks",
-				"id = {:id} && form_id = {:fid} && archived_at = ''",
-				dbx.Params{"id": bid, "fid": form.Id},
-			)
-			if err != nil {
-				return re.BadRequestError("Block does not belong to this form.", nil)
-			}
-			cleaned, err := ValidateAnswer(
-				block.GetString("type"),
-				block.GetBool("required"),
-				ParseBlockOptions(block.GetString("options_json")),
-				body.Value,
-			)
-			if err != nil {
-				return re.BadRequestError(err.Error(), nil)
-			}
-			if cleaned == nil {
-				delete(answers, block.Id)
-			} else {
-				answers[block.Id] = cleaned
-			}
-			resp.Set("last_block_id", block.Id)
-		}
 
-		encoded, err := json.Marshal(answers)
-		if err != nil || len(encoded) > 256*1024 {
-			return re.BadRequestError("Response data exceeds size limit.", nil)
-		}
-		resp.Set("answers_json", string(encoded))
-		if body.Complete {
-			resp.Set("status", "completed")
-			resp.Set("completed_at", nowUTC())
-		}
-		if err := re.App.Save(resp); err != nil {
-			return re.InternalServerError("Could not save answer.", err)
+			encoded, err := json.Marshal(answers)
+			if err != nil || len(encoded) > 256*1024 {
+				return badReq("Response data exceeds size limit.")
+			}
+			resp.Set("answers_json", string(encoded))
+			if body.Complete {
+				resp.Set("status", "completed")
+				resp.Set("completed_at", nowUTC())
+			}
+			if err := tx.Save(resp); err != nil {
+				return err
+			}
+			savedRespID = resp.Id
+			savedStatus = resp.GetString("status")
+			return nil
+		})
+		if err != nil {
+			return writeAPIError(re, err)
 		}
 		if body.Complete {
 			wakestream.Ring(re.App, form.Id)
 			wakewebhook.Notify(re.App, wakewebhook.Event{
 				Event:    "response.completed",
 				TopicID:  form.Id,
-				RecordID: resp.Id,
+				RecordID: savedRespID,
 				Summary:  fmt.Sprintf("New completed response for form %q", form.GetString("title")),
 			})
 		}
 		return re.JSON(http.StatusOK, map[string]any{
 			"ok":     true,
-			"status": resp.GetString("status"),
+			"status": savedStatus,
 		})
 	})
 }
