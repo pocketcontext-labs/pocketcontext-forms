@@ -223,12 +223,12 @@ func addMCPTool[I any](server *mcp.Server, api http.Handler, cfg *appconfig.Publ
 
 type mcpFormsReadInput struct {
 	Op    string         `json:"op" jsonschema:"dashboard, custom_domain.get, form.get, responses.list, response.get, or events.list"`
-	Input map[string]any `json:"input,omitempty" jsonschema:"operation parameters (e.g. form_id, slug, include_unfinished, search, limit, offset)"`
+	Input map[string]any `json:"input,omitempty" jsonschema:"operation parameters (e.g. form_id, slug, status [all|completed|started|spam], include_unfinished, search, limit, offset)"`
 }
 
 type mcpFormsWriteInput struct {
-	Op             string         `json:"op" jsonschema:"form.create, form.update, form.publish, form.unpublish, form.archive, form.restore, block.create, block.update, block.reorder, block.archive, response.archive, or response.restore"`
-	Input          map[string]any `json:"input,omitempty" jsonschema:"operation parameters (e.g. title, slug, theme, settings including customTheme, blocks, form_id, block_id, expected_revision)"`
+	Op             string         `json:"op" jsonschema:"form.create, form.update, form.publish, form.unpublish, form.archive, form.restore, block.create, block.update, block.reorder, block.archive, response.archive, response.restore, response.mark_spam, or response.unmark_spam"`
+	Input          map[string]any `json:"input,omitempty" jsonschema:"operation parameters (e.g. title, slug, theme, settings including customTheme/requireChallenge/minSubmitMs/blockedDomains, blocks, form_id, block_id, response_id, expected_revision)"`
 	IdempotencyKey string         `json:"idempotency_key,omitempty" jsonschema:"optional unique key to make retries safe"`
 	ReportedAgent  string         `json:"reported_agent,omitempty" jsonschema:"optional agent name recorded in form_events audit log"`
 }

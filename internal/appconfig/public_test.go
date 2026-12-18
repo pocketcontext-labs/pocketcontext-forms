@@ -42,6 +42,7 @@ func publicAllow() []routepolicytest.Case {
 		"/api/forms/asset/abc123def456789", "/api/forms/export/abc123def456789.csv",
 		"/f/meetup-signup", "/f/meetup-signup/theme.css", "/f/meetup-signup/assets/abc123def456789",
 		"/api/forms/public/meetup-signup",
+		"/api/forms/public/meetup-signup/challenge",
 	}
 	add(true, "GET", append(readAllowed, "/api/drop/sign-in")...)
 	add(true, "HEAD", readAllowed...)
@@ -75,7 +76,7 @@ func publicAllow() []routepolicytest.Case {
 		"/api/collections/forms/records", "/api/collections/users/records",
 		"/api/collections/_superusers/auth-with-password",
 		"/oauth/token", "/oauth/register", "/mcp",
-		"/f/meetup-signup", "/f/meetup-signup/theme.css", "/api/forms/public/meetup-signup/delete",
+		"/f/meetup-signup", "/f/meetup-signup/theme.css", "/api/forms/public/meetup-signup/challenge", "/api/forms/public/meetup-signup/delete",
 	)
 	add(false, "PUT", "/api/forms/write", "/api/context/query", "/api/collections/forms/records/abc123def456789", "/f/meetup-signup/theme.css")
 	add(false, "DELETE", "/api/collections/forms/records/abc123def456789", "/api/collections/users/records/abc123def456789", "/f/meetup-signup/theme.css")

@@ -73,15 +73,52 @@ type CustomTheme struct {
 	Radius      string `json:"radius,omitempty"`      // "" | "sm" | "md" | "lg"
 }
 
+const (
+	DefaultMinSubmitMs = 1500
+	MaxMinSubmitMs     = 60000
+)
+
 type FormSettings struct {
-	ShowProgress bool         `json:"showProgress"`
-	AllowEmbed   bool         `json:"allowEmbed"`
-	Layout       string       `json:"layout,omitempty"` // "conversational" (default) or "classic" (all-in-one-step)
-	CustomTheme  *CustomTheme `json:"customTheme,omitempty"`
+	ShowProgress     bool         `json:"showProgress"`
+	AllowEmbed       bool         `json:"allowEmbed"`
+	Layout           string       `json:"layout,omitempty"` // "conversational" (default) or "classic" (all-in-one-step)
+	CustomTheme      *CustomTheme `json:"customTheme,omitempty"`
+	RequireChallenge *bool        `json:"requireChallenge,omitempty"` // nil defaults to true (PoW enabled)
+	MinSubmitMs      *int         `json:"minSubmitMs,omitempty"`      // nil defaults to DefaultMinSubmitMs (1500)
+	BlockedDomains   []string     `json:"blockedDomains,omitempty"`
+}
+
+func boolPtr(v bool) *bool { return &v }
+func intPtr(v int) *int    { return &v }
+
+func (s FormSettings) EffectiveRequireChallenge() bool {
+	if s.RequireChallenge == nil {
+		return true
+	}
+	return *s.RequireChallenge
+}
+
+func (s FormSettings) EffectiveMinSubmitMs() int {
+	if s.MinSubmitMs == nil {
+		return DefaultMinSubmitMs
+	}
+	if *s.MinSubmitMs < 0 {
+		return 0
+	}
+	if *s.MinSubmitMs > MaxMinSubmitMs {
+		return MaxMinSubmitMs
+	}
+	return *s.MinSubmitMs
 }
 
 func DefaultFormSettings() FormSettings {
-	return FormSettings{ShowProgress: true, AllowEmbed: true, Layout: "conversational"}
+	return FormSettings{
+		ShowProgress:     true,
+		AllowEmbed:       true,
+		Layout:           "conversational",
+		RequireChallenge: boolPtr(true),
+		MinSubmitMs:      intPtr(DefaultMinSubmitMs),
+	}
 }
 
 func ValidateFormLayout(raw string) (string, error) {
@@ -114,6 +151,11 @@ func ParseFormSettings(raw string) FormSettings {
 			s.CustomTheme = nil
 		}
 	}
+	req := s.EffectiveRequireChallenge()
+	s.RequireChallenge = &req
+	ms := s.EffectiveMinSubmitMs()
+	s.MinSubmitMs = &ms
+	s.BlockedDomains = NormalizeBlockedDomains(s.BlockedDomains)
 	return s
 }
 

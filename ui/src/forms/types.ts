@@ -47,6 +47,9 @@ export interface FormSettings {
   allowEmbed: boolean;
   layout?: FormLayout;
   customTheme?: CustomTheme;
+  requireChallenge?: boolean;
+  minSubmitMs?: number;
+  blockedDomains?: string[];
 }
 
 export interface FormRecord {
@@ -66,6 +69,7 @@ export interface FormRecord {
   started_count?: number;
   completed_count?: number;
   unfinished_count?: number;
+  spam_count?: number;
   completion_rate?: number;
 }
 
@@ -102,7 +106,8 @@ export interface ResponseRecord {
   form_id: string;
   form_title?: string;
   form_slug?: string;
-  status: "started" | "completed";
+  status: "started" | "completed" | "spam";
+  spam_reason?: string;
   answers: Record<string, AnswerValue>;
   fields?: ResponseField[];
   last_block_id: string;
@@ -117,6 +122,7 @@ export interface FormStats {
   started: number;
   completed: number;
   unfinished: number;
+  spam?: number;
   completion_rate: number;
   top_dropoff_block_id?: string;
   top_dropoff_block_title?: string;

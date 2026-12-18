@@ -6,6 +6,8 @@ import {
   Download,
   Inbox,
   Search,
+  ShieldAlert,
+  ShieldCheck,
   X,
 } from "lucide-react";
 import { api } from "../api";
@@ -30,7 +32,7 @@ import type { FormRecord, FormStats, ResponseRecord } from "../forms/types";
 import { formatAnswerDisplay } from "../forms/types";
 
 const PAGE_SIZE = 25;
-type StatusFilter = "all" | "completed" | "started";
+type StatusFilter = "all" | "completed" | "started" | "spam";
 type DateRangeFilter = "all" | "today" | "7d" | "30d";
 
 function dateFromFilter(range: DateRangeFilter): string | undefined {
@@ -144,6 +146,19 @@ export function AllResponsesView({
       toast({ title: "CSV exported" });
     } catch (e) {
       toast({ title: "CSV export failed", description: String(e) });
+    }
+  };
+
+  const handleToggleSpam = async (resp: ResponseRecord) => {
+    try {
+      const op = resp.status === "spam" ? "response.unmark_spam" : "response.mark_spam";
+      await api.writeOp(op, { response_id: resp.id });
+      setDetail(null);
+      toast({ title: resp.status === "spam" ? "Restored from spam" : "Marked as spam" });
+      onChanged();
+      await load();
+    } catch (e) {
+      toast({ title: "Could not update response", description: String(e) });
     }
   };
 
@@ -268,7 +283,7 @@ export function AllResponsesView({
             aria-label="Filter by status"
             value={status}
             onValueChange={(val) => {
-              if (val === "all" || val === "completed" || val === "started") {
+              if (val === "all" || val === "completed" || val === "started" || val === "spam") {
                 setStatus(val);
                 setOffset(0);
               }
@@ -283,6 +298,9 @@ export function AllResponsesView({
             </SegmentedControlItem>
             <SegmentedControlItem value="started" className="pc-seg-item">
               Unfinished
+            </SegmentedControlItem>
+            <SegmentedControlItem value="spam" className="pc-seg-item">
+              Spam{stats.spam ? ` (${stats.spam})` : ""}
             </SegmentedControlItem>
           </SegmentedControl>
 
@@ -479,7 +497,11 @@ export function AllResponsesView({
                         detail.status === "completed" ? "pc-chip--published" : "pc-chip--draft"
                       }`}
                     >
-                      {detail.status === "completed" ? "Completed" : "Unfinished"}
+                      {detail.status === "spam"
+                        ? `Spam${detail.spam_reason ? ` · ${detail.spam_reason}` : ""}`
+                        : detail.status === "completed"
+                          ? "Completed"
+                          : "Unfinished"}
                     </span>
                   </div>
                   <p className="text-xs text-[var(--pc-text-muted)] mt-1">
@@ -517,14 +539,33 @@ export function AllResponsesView({
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-[var(--pc-border)]">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => setArchivingId(detail.id)}
-                >
-                  <Archive size={14} />
-                  Archive
-                </Button>
+                <div className="flex items-center gap-2">
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => void handleToggleSpam(detail)}
+                  >
+                    {detail.status === "spam" ? (
+                      <>
+                        <ShieldCheck size={14} />
+                        Not spam
+                      </>
+                    ) : (
+                      <>
+                        <ShieldAlert size={14} />
+                        Mark spam
+                      </>
+                    )}
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setArchivingId(detail.id)}
+                  >
+                    <Archive size={14} />
+                    Archive
+                  </Button>
+                </div>
                 <div className="flex items-center gap-2">
                   {detail.form_id && (
                     <Button

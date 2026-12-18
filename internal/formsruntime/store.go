@@ -118,6 +118,7 @@ func responseToMap(rec *core.Record) map[string]any {
 		"id":            rec.Id,
 		"form_id":       rec.GetString("form_id"),
 		"status":        rec.GetString("status"),
+		"spam_reason":   rec.GetString("spam_reason"),
 		"answers":       answers,
 		"last_block_id": rec.GetString("last_block_id"),
 		"started_at":    rec.GetString("started_at"),
@@ -157,13 +158,20 @@ func computeFormStats(app core.App, formID string, blocks []*core.Record) map[st
 		dbx.Params{"fid": formID},
 	)
 	if err != nil {
-		return map[string]any{"started": 0, "completed": 0, "unfinished": 0, "completion_rate": 0}
+		return map[string]any{"started": 0, "completed": 0, "unfinished": 0, "spam": 0, "completion_rate": 0}
 	}
-	started := len(resps)
+	started := 0
 	completed := 0
+	spam := 0
 	dropoffCounts := map[string]int{}
 	for _, r := range resps {
-		if r.GetString("status") == "completed" {
+		st := r.GetString("status")
+		if st == "spam" {
+			spam++
+			continue
+		}
+		started++
+		if st == "completed" {
 			completed++
 		} else {
 			if bid := r.GetString("last_block_id"); bid != "" {
@@ -191,6 +199,7 @@ func computeFormStats(app core.App, formID string, blocks []*core.Record) map[st
 		"started":                 started,
 		"completed":               completed,
 		"unfinished":              unfinished,
+		"spam":                    spam,
 		"completion_rate":         rate,
 		"top_dropoff_block_id":    topID,
 		"top_dropoff_block_title": topTitle,
@@ -222,7 +231,7 @@ func handleReadCtx(ctx context.Context, app core.App, op string, input map[strin
 			return nil, err
 		}
 		resps, _ := app.FindRecordsByFilter("form_responses", "archived_at = ''", "", 50000, 0)
-		type counts struct{ started, completed int }
+		type counts struct{ started, completed, spam int }
 		byForm := map[string]*counts{}
 		for _, r := range resps {
 			fid := r.GetString("form_id")
@@ -231,12 +240,17 @@ func handleReadCtx(ctx context.Context, app core.App, op string, input map[strin
 				c = &counts{}
 				byForm[fid] = c
 			}
+			st := r.GetString("status")
+			if st == "spam" {
+				c.spam++
+				continue
+			}
 			c.started++
-			if r.GetString("status") == "completed" {
+			if st == "completed" {
 				c.completed++
 			}
 		}
-		activeFormsCount, totalPublished, totalStarted, totalCompleted := 0, 0, 0, 0
+		activeFormsCount, totalPublished, totalStarted, totalCompleted, totalSpam := 0, 0, 0, 0, 0
 		items := make([]map[string]any, 0, len(forms))
 		for _, f := range forms {
 			active := f.GetString("archived_at") == ""
@@ -247,13 +261,14 @@ func handleReadCtx(ctx context.Context, app core.App, op string, input map[strin
 				}
 			}
 			c := byForm[f.Id]
-			s, comp := 0, 0
+			s, comp, sp := 0, 0, 0
 			if c != nil {
-				s, comp = c.started, c.completed
+				s, comp, sp = c.started, c.completed, c.spam
 			}
 			if active {
 				totalStarted += s
 				totalCompleted += comp
+				totalSpam += sp
 			}
 			rate := 0
 			if s > 0 {
@@ -263,6 +278,7 @@ func handleReadCtx(ctx context.Context, app core.App, op string, input map[strin
 			m["started_count"] = s
 			m["completed_count"] = comp
 			m["unfinished_count"] = s - comp
+			m["spam_count"] = sp
 			m["completion_rate"] = rate
 			items = append(items, m)
 		}
@@ -277,6 +293,7 @@ func handleReadCtx(ctx context.Context, app core.App, op string, input map[strin
 				"started_count":    totalStarted,
 				"completed_count":  totalCompleted,
 				"unfinished_count": totalStarted - totalCompleted,
+				"spam_count":       totalSpam,
 				"completion_rate":  overallRate,
 			},
 			"forms":         items,
@@ -329,8 +346,8 @@ func handleReadCtx(ctx context.Context, app core.App, op string, input map[strin
 		fid := strings.TrimSpace(strVal(input["form_id"]))
 		includeUnfinished, _ := input["include_unfinished"].(bool)
 		statusFilter := strings.ToLower(strings.TrimSpace(strVal(input["status"])))
-		if statusFilter != "" && statusFilter != "all" && statusFilter != "completed" && statusFilter != "started" {
-			return nil, badReq(`status must be "all", "completed", or "started"`)
+		if statusFilter != "" && statusFilter != "all" && statusFilter != "completed" && statusFilter != "started" && statusFilter != "spam" {
+			return nil, badReq(`status must be "all", "completed", "started", or "spam"`)
 		}
 		fromDate := strings.TrimSpace(strVal(input["from"]))
 		toDate := strings.TrimSpace(strVal(input["to"]))
@@ -395,10 +412,17 @@ func handleReadCtx(ctx context.Context, app core.App, op string, input map[strin
 			scopeAll = append(scopeAll, r)
 		}
 		if stats == nil {
-			started := len(scopeAll)
+			started := 0
 			completed := 0
+			spam := 0
 			for _, r := range scopeAll {
-				if r.GetString("status") == "completed" {
+				st := r.GetString("status")
+				if st == "spam" {
+					spam++
+					continue
+				}
+				started++
+				if st == "completed" {
 					completed++
 				}
 			}
@@ -410,6 +434,7 @@ func handleReadCtx(ctx context.Context, app core.App, op string, input map[strin
 				"started":         started,
 				"completed":       completed,
 				"unfinished":      started - completed,
+				"spam":            spam,
 				"completion_rate": rate,
 			}
 		}
@@ -417,7 +442,13 @@ func handleReadCtx(ctx context.Context, app core.App, op string, input map[strin
 		filtered := make([]*core.Record, 0, len(scopeAll))
 		for _, r := range scopeAll {
 			rStatus := r.GetString("status")
-			if statusFilter == "completed" {
+			if statusFilter == "spam" {
+				if rStatus != "spam" {
+					continue
+				}
+			} else if rStatus == "spam" {
+				continue
+			} else if statusFilter == "completed" {
 				if rStatus != "completed" {
 					continue
 				}
@@ -660,29 +691,8 @@ func execWriteOp(app core.App, op string, input map[string]any, actor, reportedA
 		}
 		settings := DefaultFormSettings()
 		if sMap, ok := input["settings"].(map[string]any); ok {
-			if v, ok := sMap["showProgress"].(bool); ok {
-				settings.ShowProgress = v
-			}
-			if v, ok := sMap["allowEmbed"].(bool); ok {
-				settings.AllowEmbed = v
-			}
-			if rawLayout, exists := sMap["layout"]; exists {
-				layoutStr, ok := rawLayout.(string)
-				if !ok {
-					return nil, badReq(`settings.layout must be "conversational" or "classic"`)
-				}
-				normalized, err := ValidateFormLayout(layoutStr)
-				if err != nil {
-					return nil, badReq(err.Error())
-				}
-				settings.Layout = normalized
-			}
-			if rawCT, exists := sMap["customTheme"]; exists {
-				ct, err := ParseCustomThemeInput(rawCT)
-				if err != nil {
-					return nil, badReq(err.Error())
-				}
-				settings.CustomTheme = ct
+			if err := applyFormSettingsPatch(&settings, sMap); err != nil {
+				return nil, err
 			}
 		}
 		settingsBytes, _ := json.Marshal(settings)
@@ -799,29 +809,8 @@ func execWriteOp(app core.App, op string, input map[string]any, actor, reportedA
 		}
 		if sMap, ok := input["settings"].(map[string]any); ok {
 			cur := ParseFormSettings(form.GetString("settings_json"))
-			if v, ok := sMap["showProgress"].(bool); ok {
-				cur.ShowProgress = v
-			}
-			if v, ok := sMap["allowEmbed"].(bool); ok {
-				cur.AllowEmbed = v
-			}
-			if rawLayout, exists := sMap["layout"]; exists {
-				layoutStr, ok := rawLayout.(string)
-				if !ok {
-					return nil, badReq(`settings.layout must be "conversational" or "classic"`)
-				}
-				normalized, err := ValidateFormLayout(layoutStr)
-				if err != nil {
-					return nil, badReq(err.Error())
-				}
-				cur.Layout = normalized
-			}
-			if rawCT, exists := sMap["customTheme"]; exists {
-				ct, err := ParseCustomThemeInput(rawCT)
-				if err != nil {
-					return nil, badReq(err.Error())
-				}
-				cur.CustomTheme = ct
+			if err := applyFormSettingsPatch(&cur, sMap); err != nil {
+				return nil, err
 			}
 			b, _ := json.Marshal(cur)
 			form.Set("settings_json", string(b))
@@ -1138,9 +1127,127 @@ func execWriteOp(app core.App, op string, input map[string]any, actor, reportedA
 		recordEvent(app, rec.GetString("form_id"), "response.restored", actor, reportedAgent, map[string]any{"response_id": rec.Id})
 		return map[string]any{"response": responseToMap(rec)}, nil
 
+	case "response.mark_spam":
+		rid := strings.TrimSpace(strVal(input["response_id"]))
+		if rid == "" {
+			return nil, badReq("response_id is required")
+		}
+		rec, err := app.FindRecordById("form_responses", rid)
+		if err != nil {
+			return nil, notFound("Response not found.")
+		}
+		reason := strings.TrimSpace(strVal(input["spam_reason"]))
+		if reason == "" {
+			reason = "manual"
+		}
+		if len(reason) > 64 {
+			reason = reason[:64]
+		}
+		rec.Set("status", "spam")
+		rec.Set("spam_reason", reason)
+		if err := app.Save(rec); err != nil {
+			return nil, err
+		}
+		recordEvent(app, rec.GetString("form_id"), "response.marked_spam", actor, reportedAgent, map[string]any{"response_id": rec.Id, "spam_reason": reason})
+		return map[string]any{"response": responseToMap(rec)}, nil
+
+	case "response.unmark_spam":
+		rid := strings.TrimSpace(strVal(input["response_id"]))
+		if rid == "" {
+			return nil, badReq("response_id is required")
+		}
+		rec, err := app.FindRecordById("form_responses", rid)
+		if err != nil {
+			return nil, notFound("Response not found.")
+		}
+		nextStatus := "started"
+		if strings.TrimSpace(rec.GetString("completed_at")) != "" {
+			nextStatus = "completed"
+		}
+		rec.Set("status", nextStatus)
+		rec.Set("spam_reason", "")
+		if err := app.Save(rec); err != nil {
+			return nil, err
+		}
+		recordEvent(app, rec.GetString("form_id"), "response.unmarked_spam", actor, reportedAgent, map[string]any{"response_id": rec.Id})
+		return map[string]any{"response": responseToMap(rec)}, nil
+
 	default:
 		return nil, badReq(fmt.Sprintf("unknown write operation %q", op))
 	}
+}
+
+func applyFormSettingsPatch(cur *FormSettings, sMap map[string]any) error {
+	if v, ok := sMap["showProgress"].(bool); ok {
+		cur.ShowProgress = v
+	}
+	if v, ok := sMap["allowEmbed"].(bool); ok {
+		cur.AllowEmbed = v
+	}
+	if rawLayout, exists := sMap["layout"]; exists {
+		layoutStr, ok := rawLayout.(string)
+		if !ok {
+			return badReq(`settings.layout must be "conversational" or "classic"`)
+		}
+		normalized, err := ValidateFormLayout(layoutStr)
+		if err != nil {
+			return badReq(err.Error())
+		}
+		cur.Layout = normalized
+	}
+	if rawCT, exists := sMap["customTheme"]; exists {
+		ct, err := ParseCustomThemeInput(rawCT)
+		if err != nil {
+			return badReq(err.Error())
+		}
+		cur.CustomTheme = ct
+	}
+	if rawRC, exists := sMap["requireChallenge"]; exists {
+		b, ok := rawRC.(bool)
+		if !ok {
+			return badReq("settings.requireChallenge must be a boolean")
+		}
+		cur.RequireChallenge = &b
+	}
+	if rawMS, exists := sMap["minSubmitMs"]; exists {
+		var n int
+		switch x := rawMS.(type) {
+		case float64:
+			n = int(x)
+		case int:
+			n = x
+		case int64:
+			n = int(x)
+		default:
+			return badReq("settings.minSubmitMs must be an integer between 0 and 60000")
+		}
+		if n < 0 || n > MaxMinSubmitMs {
+			return badReq("settings.minSubmitMs must be between 0 and 60000")
+		}
+		cur.MinSubmitMs = &n
+	}
+	if rawBD, exists := sMap["blockedDomains"]; exists {
+		if rawBD == nil {
+			cur.BlockedDomains = nil
+		} else if list, ok := rawBD.([]any); ok {
+			strs := make([]string, 0, len(list))
+			for _, item := range list {
+				s, ok := item.(string)
+				if !ok {
+					return badReq("settings.blockedDomains must be an array of domain or email strings")
+				}
+				strs = append(strs, s)
+			}
+			cur.BlockedDomains = NormalizeBlockedDomains(strs)
+		} else if list, ok := rawBD.([]string); ok {
+			cur.BlockedDomains = NormalizeBlockedDomains(list)
+		} else if s, ok := rawBD.(string); ok {
+			cur.BlockedDomains = NormalizeBlockedDomains([]string{s})
+		} else {
+			return badReq("settings.blockedDomains must be an array of strings or comma/newline-separated string")
+		}
+	}
+	return nil
 }
 
 func loadActiveForm(app core.App, input map[string]any) (*core.Record, error) {
@@ -1280,9 +1387,9 @@ func exportResponsesCSV(app core.App, formID string, includeUnfinished bool) (fi
 			questions = append(questions, b)
 		}
 	}
-	filter := "form_id = {:fid} && archived_at = ''"
+	filter := "form_id = {:fid} && archived_at = '' && status != 'spam'"
 	if !includeUnfinished {
-		filter += " && status = 'completed'"
+		filter = "form_id = {:fid} && archived_at = '' && status = 'completed'"
 	}
 	resps, err := app.FindRecordsByFilter("form_responses", filter, "-started_at", 50000, 0, dbx.Params{"fid": form.Id})
 	if err != nil {

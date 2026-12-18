@@ -285,7 +285,7 @@ export async function readForm(formId: string): Promise<{
 export async function readResponses(params: {
   form_id?: string;
   include_unfinished?: boolean;
-  status?: "all" | "completed" | "started";
+  status?: "all" | "completed" | "started" | "spam";
   search?: string;
   from?: string;
   to?: string;

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """End-to-end test of the pocketcontext-forms binary."""
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -89,6 +90,7 @@ def main() -> None:
                 'title': 'Launch Feedback',
                 'slug': 'launch-feedback',
                 'theme': 'ocean',
+                'settings': {'minSubmitMs': 0},
             }), '--db', str(db), '--agent', 'e2e-bot'))
             form_id = created['form']['id']
             blocks = created['blocks']
@@ -108,11 +110,26 @@ def main() -> None:
             csp = hdrs.get('Content-Security-Policy', '')
             assert "style-src 'self'" in csp and 'frame-ancestors *' in csp, csp
 
-            # Anonymous respondent starts and completes the form.
+            # Anonymous respondent solves signed PoW challenge, starts, and completes the form.
+            code, ch_body, _ = http_req(f'{base}/api/forms/public/launch-feedback/challenge')
+            assert code == 200, (code, ch_body)
+            ch = json.loads(ch_body)
+            salt = ch['salt']
+            diff = int(ch['difficulty'])
+            full_bytes, rem_bits = divmod(diff, 8)
+            mask = ((0xFF << (8 - rem_bits)) & 0xFF) if rem_bits else 0
+            solution = None
+            for i in range(1 << 20):
+                digest = hashlib.sha256(f'{salt}:{i}'.encode()).digest()
+                if all(digest[j] == 0 for j in range(full_bytes)) and (not rem_bits or (digest[full_bytes] & mask) == 0):
+                    solution = str(i)
+                    break
+            assert solution is not None, 'failed to solve PoW'
+
             code, body, _ = http_req(
                 f'{base}/api/forms/public/launch-feedback/start',
                 method='POST',
-                data=b'{}',
+                data=json.dumps({'_challenge': ch['token'], '_solution': solution}).encode(),
                 headers={'Content-Type': 'application/json'},
             )
             assert code == 200, (code, body)

@@ -53,9 +53,10 @@ var (
 	publicCollectionName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_]*$`)
 	publicFormPagePath   = regexp.MustCompile(`^/f/[a-z0-9]+(-[a-z0-9]+)*$`)
 	publicFormThemePath  = regexp.MustCompile(`^/f/[a-z0-9]+(-[a-z0-9]+)*/theme\.css$`)
-	publicFormAssetPath  = regexp.MustCompile(`^/f/[a-z0-9]+(-[a-z0-9]+)*/assets/[A-Za-z0-9_-]{1,64}$`)
-	publicFormJSONPath   = regexp.MustCompile(`^/api/forms/public/[a-z0-9]+(-[a-z0-9]+)*$`)
-	publicFormPostPath   = regexp.MustCompile(`^/api/forms/public/[a-z0-9]+(-[a-z0-9]+)*/(start|answer)$`)
+	publicFormAssetPath     = regexp.MustCompile(`^/f/[a-z0-9]+(-[a-z0-9]+)*/assets/[A-Za-z0-9_-]{1,64}$`)
+	publicFormJSONPath      = regexp.MustCompile(`^/api/forms/public/[a-z0-9]+(-[a-z0-9]+)*$`)
+	publicFormChallengePath = regexp.MustCompile(`^/api/forms/public/[a-z0-9]+(-[a-z0-9]+)*/challenge$`)
+	publicFormPostPath      = regexp.MustCompile(`^/api/forms/public/[a-z0-9]+(-[a-z0-9]+)*/(start|answer)$`)
 	ownerAssetPath       = regexp.MustCompile(`^/api/forms/asset/[A-Za-z0-9_-]{1,64}$`)
 	ownerExportPath      = regexp.MustCompile(`^/api/forms/export/[A-Za-z0-9_-]{1,64}(\.csv)?$`)
 )
@@ -145,6 +146,7 @@ func (c *PublicConfig) Route(method, path string) bool {
 			publicFormThemePath.MatchString(path) ||
 			publicFormAssetPath.MatchString(path) ||
 			publicFormJSONPath.MatchString(path) ||
+			publicFormChallengePath.MatchString(path) ||
 			ownerAssetPath.MatchString(path) ||
 			ownerExportPath.MatchString(path) {
 			return true

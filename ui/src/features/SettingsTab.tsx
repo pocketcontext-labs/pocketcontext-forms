@@ -56,6 +56,10 @@ export function SettingsTab({
   const [title, setTitle] = useState(form.title);
   const [slug, setSlug] = useState(form.slug);
   const [slugError, setSlugError] = useState("");
+  const [minSubmitMs, setMinSubmitMs] = useState(String(form.settings.minSubmitMs ?? 1500));
+  const [blockedDomainsText, setBlockedDomainsText] = useState(
+    (form.settings.blockedDomains || []).join("\n"),
+  );
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [colorDrafts, setColorDrafts] = useState<Partial<Record<ColorFieldKey, string>>>({});
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -66,6 +70,8 @@ export function SettingsTab({
   useEffect(() => {
     setTitle(form.title);
     setSlug(form.slug);
+    setMinSubmitMs(String(form.settings.minSubmitMs ?? 1500));
+    setBlockedDomainsText((form.settings.blockedDomains || []).join("\n"));
     setColorDrafts({});
   }, [form.id]);
 
@@ -579,6 +585,81 @@ export function SettingsTab({
             </div>
           )}
         </div>
+      </section>
+
+      <section className="pc-card p-4 sm:p-6 space-y-4">
+        <div>
+          <h2 className="text-base font-semibold">Anti-spam protection</h2>
+          <p className="text-xs text-[var(--pc-text-muted)] mt-0.5">
+            Zero-dependency proof-of-work challenge, minimum submit delay, content heuristics, and sender blocklist.
+          </p>
+        </div>
+
+        <div className="flex items-center justify-between gap-4">
+          <div className="min-w-0">
+            <div className="text-sm font-medium">Require proof-of-work challenge</div>
+            <div className="text-xs text-[var(--pc-text-muted)] mt-0.5">
+              Solved automatically in the background (~100 ms) to stop automated bot submissions without a CAPTCHA.
+            </div>
+          </div>
+          <Switch
+            checked={form.settings.requireChallenge !== false}
+            aria-label="Require proof-of-work challenge"
+            onCheckedChange={(checked) =>
+              void persistUpdate({
+                settings: { ...formRef.current.settings, requireChallenge: checked },
+              })
+            }
+          />
+        </div>
+
+        <label className="block space-y-1.5 text-sm font-medium max-w-xs">
+          <span>Minimum submit time (ms)</span>
+          <input
+            type="number"
+            min={0}
+            max={60000}
+            step={500}
+            value={minSubmitMs}
+            onChange={(e) => setMinSubmitMs(e.target.value)}
+            onBlur={() => {
+              const parsed = Math.max(0, Math.min(60000, Number.parseInt(minSubmitMs, 10) || 0));
+              setMinSubmitMs(String(parsed));
+              if (parsed !== (formRef.current.settings.minSubmitMs ?? 1500)) {
+                void persistUpdate({
+                  settings: { ...formRef.current.settings, minSubmitMs: parsed },
+                });
+              }
+            }}
+            className="pc-input"
+          />
+          <span className="block text-xs font-normal text-[var(--pc-text-muted)]">
+            Submissions completed faster than this threshold are flagged as spam (recommended: 1500–3000 ms).
+          </span>
+        </label>
+
+        <label className="block space-y-1.5 text-sm font-medium">
+          <span>Blocked domains or emails</span>
+          <textarea
+            rows={3}
+            value={blockedDomainsText}
+            onChange={(e) => setBlockedDomainsText(e.target.value)}
+            onBlur={() => {
+              const list = blockedDomainsText
+                .split(/[\n,;]+/)
+                .map((s) => s.trim())
+                .filter(Boolean);
+              void persistUpdate({
+                settings: { ...formRef.current.settings, blockedDomains: list },
+              });
+            }}
+            placeholder="spamdomain.com&#10;bot@example.org"
+            className="pc-input font-mono text-xs"
+          />
+          <span className="block text-xs font-normal text-[var(--pc-text-muted)]">
+            One domain or exact email per line. Matching submissions are routed to Spam without triggering notifications.
+          </span>
+        </label>
       </section>
 
       <section className="pc-card p-4 sm:p-6 border-[var(--pc-danger)]/40 space-y-3">

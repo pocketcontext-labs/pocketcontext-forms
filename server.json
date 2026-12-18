@@ -33,6 +33,7 @@
       "id",
       "form_id",
       "status",
+      "spam_reason",
       "answers_json",
       "last_block_id",
       "started_at",

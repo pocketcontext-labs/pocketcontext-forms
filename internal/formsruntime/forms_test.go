@@ -122,6 +122,7 @@ func TestEndToEndFormLifecyclePublicSubmissionsAndBackup(t *testing.T) {
 			"title": "Product Feedback",
 			"slug": "product-feedback",
 			"theme": "forest",
+			"settings": {"minSubmitMs": 0},
 			"blocks": [
 				{"type": "welcome", "title": "Share your feedback", "options": {"buttonLabel": "Begin"}},
 				{"type": "short_text", "title": "Your name", "required": true},
@@ -227,8 +228,29 @@ func TestEndToEndFormLifecyclePublicSubmissionsAndBackup(t *testing.T) {
 		t.Fatalf("unexpected public asset response: %d %v", pubAsset.Code, pubAsset.Header())
 	}
 
-	// 5. Respondent #1 completes the form incrementally.
-	start1 := h.do("POST", "/api/forms/public/product-feedback/start", "", `{}`, nil)
+	// 5. Respondent #1 completes the form incrementally (solving the signed PoW challenge).
+	startWithPoW := func(slug string) *httptest.ResponseRecorder {
+		t.Helper()
+		chRes := h.do("GET", "/api/forms/public/"+slug+"/challenge", "", "", nil)
+		if chRes.Code != 200 {
+			t.Fatalf("challenge %s failed: %d %s", slug, chRes.Code, chRes.Body)
+		}
+		var ch struct {
+			Token      string `json:"token"`
+			Salt       string `json:"salt"`
+			Difficulty int    `json:"difficulty"`
+		}
+		if err := json.Unmarshal(chRes.Body.Bytes(), &ch); err != nil {
+			t.Fatal(err)
+		}
+		sol, err := solveChallenge(ch.Salt, ch.Difficulty)
+		if err != nil {
+			t.Fatal(err)
+		}
+		payload, _ := json.Marshal(map[string]string{"_challenge": ch.Token, "_solution": sol})
+		return h.do("POST", "/api/forms/public/"+slug+"/start", "", string(payload), nil)
+	}
+	start1 := startWithPoW("product-feedback")
 	if start1.Code != 200 {
 		t.Fatalf("start1 failed: %d %s", start1.Code, start1.Body)
 	}
@@ -263,7 +285,7 @@ func TestEndToEndFormLifecyclePublicSubmissionsAndBackup(t *testing.T) {
 	}
 
 	// 6. Respondent #2 drops off after question 1 (tests drop-off analytics).
-	start2 := h.do("POST", "/api/forms/public/product-feedback/start", "", `{}`, nil)
+	start2 := startWithPoW("product-feedback")
 	var s2 struct {
 		ResponseID string `json:"response_id"`
 		Token      string `json:"token"`
@@ -620,7 +642,7 @@ func TestPublicCompletionValidation(t *testing.T) {
 			"title": "Enterprise Flow",
 			"slug": "enterprise-flow",
 			"theme": "paper",
-			"settings": {"layout": "classic"},
+			"settings": {"layout": "classic", "minSubmitMs": 0},
 			"blocks": [
 				{"type": "welcome", "title": "Request access"},
 				{"type": "short_text", "title": "Full name", "required": true, "options": {"maxLength": 40}},
@@ -662,7 +684,24 @@ func TestPublicCompletionValidation(t *testing.T) {
 
 	startResp := func(slug string) (string, map[string]string) {
 		t.Helper()
-		res := h.do("POST", "/api/forms/public/"+slug+"/start", "", `{}`, nil)
+		chRes := h.do("GET", "/api/forms/public/"+slug+"/challenge", "", "", nil)
+		if chRes.Code != 200 {
+			t.Fatalf("challenge %s failed: %d %s", slug, chRes.Code, chRes.Body)
+		}
+		var ch struct {
+			Token      string `json:"token"`
+			Salt       string `json:"salt"`
+			Difficulty int    `json:"difficulty"`
+		}
+		if err := json.Unmarshal(chRes.Body.Bytes(), &ch); err != nil {
+			t.Fatal(err)
+		}
+		sol, err := solveChallenge(ch.Salt, ch.Difficulty)
+		if err != nil {
+			t.Fatal(err)
+		}
+		payload, _ := json.Marshal(map[string]string{"_challenge": ch.Token, "_solution": sol})
+		res := h.do("POST", "/api/forms/public/"+slug+"/start", "", string(payload), nil)
 		if res.Code != 200 {
 			t.Fatalf("start %s failed: %d %s", slug, res.Code, res.Body)
 		}
@@ -783,6 +822,7 @@ func TestPublicCompletionValidation(t *testing.T) {
 		"input": {
 			"title": "Announcement",
 			"slug": "announcement-only",
+			"settings": {"minSubmitMs": 0},
 			"blocks": [
 				{"type": "welcome", "title": "Hello"},
 				{"type": "end", "title": "Done"}

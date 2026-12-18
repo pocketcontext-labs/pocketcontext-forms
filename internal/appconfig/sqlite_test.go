@@ -114,13 +114,13 @@ func TestSQLReaderDeniesSQLiteInternalsAndSecrets(t *testing.T) {
 		CREATE TABLE users(id TEXT PRIMARY KEY, email TEXT, password TEXT, tokenKey TEXT);
 		CREATE TABLE forms(id TEXT PRIMARY KEY, title TEXT, slug TEXT, status TEXT, theme TEXT, logo_asset_id TEXT, settings_json TEXT, revision INTEGER, published_at TEXT, archived_at TEXT, created TEXT, updated TEXT);
 		CREATE TABLE form_blocks(id TEXT PRIMARY KEY, form_id TEXT, position INTEGER, type TEXT, title TEXT, description TEXT, required INTEGER, image_asset_id TEXT, options_json TEXT, archived_at TEXT, created TEXT, updated TEXT);
-		CREATE TABLE form_responses(id TEXT PRIMARY KEY, form_id TEXT, token_hash TEXT, status TEXT, answers_json TEXT, last_block_id TEXT, started_at TEXT, completed_at TEXT, archived_at TEXT, created TEXT, updated TEXT);
+		CREATE TABLE form_responses(id TEXT PRIMARY KEY, form_id TEXT, token_hash TEXT, status TEXT, spam_reason TEXT, answers_json TEXT, last_block_id TEXT, started_at TEXT, completed_at TEXT, archived_at TEXT, created TEXT, updated TEXT);
 		CREATE TABLE form_assets(id TEXT PRIMARY KEY, form_id TEXT, kind TEXT, sha256 TEXT, storage_key TEXT, mime_type TEXT, size_bytes INTEGER, archived_at TEXT, created TEXT, updated TEXT);
 		CREATE TABLE form_events(id TEXT PRIMARY KEY, form_id TEXT, event_type TEXT, actor TEXT, reported_agent TEXT, detail_json TEXT, created TEXT);
 		CREATE VIRTUAL TABLE forms_fts USING fts5(title);
 		INSERT INTO users VALUES ('account00000001','account@example.localhost','hash-a','key-a');
 		INSERT INTO forms VALUES ('form00000000001','Customer Survey','customer-survey','published','paper','','{}',1,'2026-01-01','','2026-01-01','2026-01-01');
-		INSERT INTO form_responses VALUES ('resp00000000001','form00000000001','secret-hash','completed','{"q1":"great"}','','2026-01-01','2026-01-01','','2026-01-01','2026-01-01');
+		INSERT INTO form_responses VALUES ('resp00000000001','form00000000001','secret-hash','completed','','{"q1":"great"}','','2026-01-01','2026-01-01','','2026-01-01','2026-01-01');
 		INSERT INTO forms_fts(title) SELECT title FROM forms;`); err != nil {
 		t.Fatal(err)
 	}

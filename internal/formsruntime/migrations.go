@@ -13,6 +13,9 @@ func init() {
 	core.AppMigrations.Register(migrate1810000400FormsSettings, func(app core.App) error {
 		return errors.New("Forms settings rollback requires a deliberate backup restore.")
 	}, "1810000400_forms_settings.js")
+	core.AppMigrations.Register(migrate1810000500FormsAntiSpam, func(app core.App) error {
+		return errors.New("Forms anti-spam schema rollback requires a deliberate backup restore.")
+	}, "1810000500_forms_antispam.js")
 }
 
 func strPtr(s string) *string { return &s }
@@ -210,5 +213,37 @@ func migrate1810000400FormsSettings(app core.App) error {
 		}
 	}
 
+	return nil
+}
+
+func migrate1810000500FormsAntiSpam(app core.App) error {
+	if col, err := app.FindCollectionByNameOrId("forms_settings"); err == nil {
+		changed := false
+		if col.Fields.GetByName("challenge_secret") == nil {
+			col.Fields.Add(&core.TextField{Name: "challenge_secret", Max: 128})
+			changed = true
+		}
+		if changed {
+			if err := app.Save(col); err != nil {
+				return err
+			}
+		}
+	}
+	if col, err := app.FindCollectionByNameOrId("form_responses"); err == nil {
+		changed := false
+		if col.Fields.GetByName("spam_reason") == nil {
+			col.Fields.Add(&core.TextField{Name: "spam_reason", Max: 64})
+			changed = true
+		}
+		if col.Fields.GetByName("challenge_issued_ms") == nil {
+			col.Fields.Add(&core.NumberField{Name: "challenge_issued_ms", OnlyInt: true})
+			changed = true
+		}
+		if changed {
+			if err := app.Save(col); err != nil {
+				return err
+			}
+		}
+	}
 	return nil
 }

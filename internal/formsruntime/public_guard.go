@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -93,11 +92,7 @@ func newPublicGuard() *publicGuard {
 }
 
 func clientIP(r *http.Request) string {
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return r.RemoteAddr
-	}
-	return host
+	return extractClientIP(r)
 }
 
 func hashToken(token string) string {
@@ -305,8 +300,9 @@ func registerPublicRoutes(e *core.ServeEvent, uiFS fs.FS) {
 		}
 		settings := ParseFormSettings(form.GetString("settings_json"))
 		pubSettings := map[string]any{
-			"showProgress": settings.ShowProgress,
-			"layout":       settings.Layout,
+			"showProgress":     settings.ShowProgress,
+			"layout":           settings.Layout,
+			"requireChallenge": settings.EffectiveRequireChallenge(),
 		}
 		if settings.CustomTheme != nil {
 			pubSettings["customTheme"] = settings.CustomTheme
@@ -322,6 +318,39 @@ func registerPublicRoutes(e *core.ServeEvent, uiFS fs.FS) {
 			},
 			"blocks": blockList,
 		})
+	})
+
+	// Public anti-spam PoW challenge: GET /api/forms/public/{slug}/challenge
+	e.Router.GET("/api/forms/public/{slug}/challenge", func(re *core.RequestEvent) error {
+		setPublicJSONHeaders(re.Response)
+		if !guard.ipRead.allow(clientIP(re.Request)) {
+			return re.Error(http.StatusTooManyRequests, "Too many requests. Please retry shortly.", nil)
+		}
+		if origin := strings.TrimSpace(re.Request.Header.Get("Origin")); origin != "" {
+			if u, err := url.Parse(origin); err != nil || !strings.EqualFold(u.Host, re.Request.Host) {
+				return re.ForbiddenError("Cross-origin form challenges are not allowed.", nil)
+			}
+		}
+		slug := strings.TrimSpace(re.Request.PathValue("slug"))
+		if ValidateSlug(slug) != nil {
+			if !guard.badSlug.Allow() {
+				return re.Error(http.StatusTooManyRequests, "Too many requests.", nil)
+			}
+			return re.NotFoundError("This form is not open.", nil)
+		}
+		form, err := findPublishedFormBySlug(re.App, slug)
+		if err != nil {
+			if !guard.badSlug.Allow() {
+				return re.Error(http.StatusTooManyRequests, "Too many requests.", nil)
+			}
+			return re.NotFoundError("This form is not open.", nil)
+		}
+		settings := ParseFormSettings(form.GetString("settings_json"))
+		ch, err := issueFormChallenge(re.App, slug, settings.EffectiveMinSubmitMs(), time.Now().UTC())
+		if err != nil {
+			return re.InternalServerError("Could not issue challenge.", err)
+		}
+		return re.JSON(http.StatusOK, ch)
 	})
 
 	// Public start response: POST /api/forms/public/{slug}/start
@@ -351,7 +380,9 @@ func registerPublicRoutes(e *core.ServeEvent, uiFS fs.FS) {
 
 		re.Request.Body = http.MaxBytesReader(re.Response, re.Request.Body, publicStartBodyCap)
 		var body struct {
-			Honeypot string `json:"_hp"`
+			Honeypot  string `json:"_hp"`
+			Challenge string `json:"_challenge"`
+			Solution  string `json:"_solution"`
 		}
 		if re.Request.ContentLength > 0 {
 			_ = json.NewDecoder(re.Request.Body).Decode(&body)
@@ -363,12 +394,27 @@ func registerPublicRoutes(e *core.ServeEvent, uiFS fs.FS) {
 			}
 			return re.NotFoundError("This form is not open.", nil)
 		}
+		settings := ParseFormSettings(form.GetString("settings_json"))
+		if checkPublicOrigin(re.Request, settings.AllowEmbed) != "" {
+			return re.ForbiddenError("Cross-origin form submissions are not allowed.", nil)
+		}
 		// Silent honeypot sink: bots filling hidden _hp get a plausible dummy token without DB writes.
 		if strings.TrimSpace(body.Honeypot) != "" {
 			return re.JSON(http.StatusOK, map[string]any{
 				"response_id": "hp_" + randomHex(6),
 				"token":       randomHex(32),
 			})
+		}
+		var challengeIssuedMs int64
+		if strings.TrimSpace(body.Challenge) != "" || settings.EffectiveRequireChallenge() {
+			issuedMs, reason := verifyFormChallenge(re.App, slug, body.Challenge, body.Solution, time.Now().UTC())
+			if reason != "" {
+				return re.JSON(http.StatusBadRequest, map[string]any{
+					"code":    reason,
+					"message": "Anti-spam verification failed. Please reload and try again.",
+				})
+			}
+			challengeIssuedMs = issuedMs
 		}
 		col, err := re.App.FindCollectionByNameOrId("form_responses")
 		if err != nil {
@@ -381,6 +427,9 @@ func registerPublicRoutes(e *core.ServeEvent, uiFS fs.FS) {
 		rec.Set("status", "started")
 		rec.Set("answers_json", "{}")
 		rec.Set("started_at", nowUTC())
+		if challengeIssuedMs > 0 {
+			rec.Set("challenge_issued_ms", challengeIssuedMs)
+		}
 		if err := re.App.Save(rec); err != nil {
 			return re.InternalServerError("Could not start response.", err)
 		}
@@ -451,9 +500,13 @@ func registerPublicRoutes(e *core.ServeEvent, uiFS fs.FS) {
 		if err != nil {
 			return re.NotFoundError("This form is not open.", nil)
 		}
+		settings := ParseFormSettings(form.GetString("settings_json"))
+		if checkPublicOrigin(re.Request, settings.AllowEmbed) != "" {
+			return re.ForbiddenError("Cross-origin form submissions are not allowed.", nil)
+		}
 
 		actualHash := hashToken(token)
-		var savedRespID, savedStatus string
+		var savedRespID, savedStatus, savedSpamReason string
 		err = re.App.RunInTransaction(func(tx core.App) error {
 			resp, err := tx.FindFirstRecordByFilter(
 				"form_responses",
@@ -467,7 +520,7 @@ func registerPublicRoutes(e *core.ServeEvent, uiFS fs.FS) {
 			if len(expectedHash) != len(actualHash) || subtle.ConstantTimeCompare([]byte(expectedHash), []byte(actualHash)) != 1 {
 				return &apiError{Status: http.StatusUnauthorized, Message: "Invalid response token."}
 			}
-			if resp.GetString("status") == "completed" {
+			if st := resp.GetString("status"); st == "completed" || st == "spam" {
 				return conflict("This response is already completed.")
 			}
 
@@ -574,8 +627,31 @@ func registerPublicRoutes(e *core.ServeEvent, uiFS fs.FS) {
 			}
 			resp.Set("answers_json", string(encoded))
 			if body.Complete {
-				resp.Set("status", "completed")
+				spamReason := ""
+				if minMs := settings.EffectiveMinSubmitMs(); minMs > 0 {
+					nowMs := time.Now().UTC().UnixMilli()
+					refMs := int64(resp.GetInt("challenge_issued_ms"))
+					if refMs <= 0 {
+						if t, perr := time.Parse(time.RFC3339, resp.GetString("started_at")); perr == nil {
+							refMs = t.UnixMilli()
+						}
+					}
+					if refMs > 0 && nowMs-refMs < int64(minMs) {
+						spamReason = "too_fast"
+					}
+				}
+				if spamReason == "" {
+					spamReason = detectAnswerSpam(tx, form.Id, answers, settings.BlockedDomains)
+				}
 				resp.Set("completed_at", nowUTC())
+				if spamReason != "" {
+					resp.Set("status", "spam")
+					resp.Set("spam_reason", spamReason)
+				} else {
+					resp.Set("status", "completed")
+					resp.Set("spam_reason", "")
+				}
+				savedSpamReason = spamReason
 			}
 			if err := tx.Save(resp); err != nil {
 				return err
@@ -587,7 +663,7 @@ func registerPublicRoutes(e *core.ServeEvent, uiFS fs.FS) {
 		if err != nil {
 			return writeAPIError(re, err)
 		}
-		if body.Complete {
+		if body.Complete && savedSpamReason == "" {
 			wakestream.Ring(re.App, form.Id)
 			wakewebhook.Notify(re.App, wakewebhook.Event{
 				Event:    "response.completed",
@@ -596,9 +672,13 @@ func registerPublicRoutes(e *core.ServeEvent, uiFS fs.FS) {
 				Summary:  fmt.Sprintf("New completed response for form %q", form.GetString("title")),
 			})
 		}
+		publicStatus := savedStatus
+		if savedSpamReason != "" {
+			publicStatus = "completed"
+		}
 		return re.JSON(http.StatusOK, map[string]any{
 			"ok":     true,
-			"status": savedStatus,
+			"status": publicStatus,
 		})
 	})
 }

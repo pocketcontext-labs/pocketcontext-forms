@@ -17,9 +17,43 @@ interface PublicFormPayload {
     slug: string;
     theme: ThemeId;
     logo_url: string;
-    settings: { showProgress: boolean; layout?: FormLayout; customTheme?: CustomTheme };
+    settings: {
+      showProgress: boolean;
+      layout?: FormLayout;
+      customTheme?: CustomTheme;
+      requireChallenge?: boolean;
+    };
   };
   blocks: BlockRecord[];
+}
+
+interface ChallengePayload {
+  token: string;
+  salt: string;
+  difficulty: number;
+  min_submit_ms: number;
+  expires_at: string;
+}
+
+async function solveChallenge(salt: string, difficulty: number): Promise<string> {
+  const enc = new TextEncoder();
+  const full = difficulty >> 3;
+  const rem = difficulty & 7;
+  const mask = rem ? (0xff << (8 - rem)) & 0xff : 0;
+  for (let i = 0; ; i++) {
+    const buf = await window.crypto.subtle.digest("SHA-256", enc.encode(`${salt}:${i}`));
+    const bytes = new Uint8Array(buf);
+    let ok = true;
+    for (let j = 0; j < full; j++) {
+      if (bytes[j] !== 0) {
+        ok = false;
+        break;
+      }
+    }
+    if (ok && (!rem || (bytes[full] & mask) === 0)) {
+      return String(i);
+    }
+  }
 }
 
 function slugFromPath(): string {
@@ -50,6 +84,8 @@ function PublicFormApp() {
   const [busy, setBusy] = useState(false);
   const [response, setResponse] = useState<{ id: string; token: string } | null>(null);
   const honeypotRef = useRef<HTMLInputElement | null>(null);
+  const challengeRef = useRef<ChallengePayload | null>(null);
+  const challengePromiseRef = useRef<Promise<ChallengePayload | null> | null>(null);
   const lastPostedHeightRef = useRef(-1);
 
   // Optional auto-resize notification for embedded iframes (?embed=1).
@@ -96,6 +132,21 @@ function PublicFormApp() {
       return;
     }
     let cancelled = false;
+    const loadChallenge = async (): Promise<ChallengePayload | null> => {
+      try {
+        const res = await fetch(`/api/forms/public/${encodeURIComponent(slug)}/challenge`, {
+          headers: { Accept: "application/json" },
+        });
+        if (!res.ok) return null;
+        const ch = (await res.json()) as ChallengePayload;
+        if (!cancelled) challengeRef.current = ch;
+        return ch;
+      } catch {
+        return null;
+      }
+    };
+    challengePromiseRef.current = loadChallenge();
+
     fetch(`/api/forms/public/${encodeURIComponent(slug)}`, {
       headers: { Accept: "application/json" },
     })
@@ -168,14 +219,64 @@ function PublicFormApp() {
     block !== undefined &&
     blocks.slice(index + 1).every((b) => !isQuestionBlock(b.type));
 
+  async function fetchFreshChallenge(formSlug: string): Promise<ChallengePayload | null> {
+    try {
+      const res = await fetch(`/api/forms/public/${encodeURIComponent(formSlug)}/challenge`, {
+        headers: { Accept: "application/json" },
+      });
+      if (!res.ok) return null;
+      const ch = (await res.json()) as ChallengePayload;
+      challengeRef.current = ch;
+      return ch;
+    } catch {
+      return null;
+    }
+  }
+
   async function ensureStarted(): Promise<{ id: string; token: string }> {
     if (response) return response;
     const hp = honeypotRef.current?.value || "";
-    const res = await fetch(`/api/forms/public/${encodeURIComponent(form.slug)}/start`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ _hp: hp }),
-    });
+    const needChallenge = form.settings.requireChallenge !== false;
+
+    const submitStart = async (forceRefresh: boolean) => {
+      const body: Record<string, string> = { _hp: hp };
+      if (needChallenge) {
+        if (!window.crypto || !window.crypto.subtle) {
+          throw new Error("Secure submission requires a modern browser.");
+        }
+        let ch: ChallengePayload | null = null;
+        if (!forceRefresh) {
+          if (challengePromiseRef.current) {
+            await challengePromiseRef.current;
+          }
+          ch = challengeRef.current;
+        }
+        if (forceRefresh || !ch || (ch.expires_at && Date.parse(ch.expires_at) <= Date.now() + 5000)) {
+          ch = await fetchFreshChallenge(form.slug);
+        }
+        if (!ch || !ch.token || !ch.salt) {
+          throw new Error("Anti-spam verification is unavailable. Please reload and try again.");
+        }
+        body._challenge = ch.token;
+        body._solution = await solveChallenge(ch.salt, ch.difficulty || 12);
+        challengeRef.current = null;
+      }
+      return fetch(`/api/forms/public/${encodeURIComponent(form.slug)}/start`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    };
+
+    let res = await submitStart(false);
+    if (!res.ok && needChallenge) {
+      const errBody = await res.json().catch(() => ({} as { code?: string; message?: string }));
+      if (errBody.code === "challenge_expired" || errBody.code === "challenge_replayed") {
+        res = await submitStart(true);
+      } else {
+        throw new Error(errBody.message || "Could not start response.");
+      }
+    }
     if (!res.ok) {
       const msg = await res.json().catch(() => ({}));
       throw new Error(msg.message || "Could not start response.");
@@ -292,7 +393,7 @@ function PublicFormApp() {
           type="text"
           name="website_url"
           tabIndex={-1}
-          autoComplete="off"
+          autoComplete="new-password"
           aria-hidden="true"
           className="pcf-honeypot"
         />
@@ -343,7 +444,7 @@ function PublicFormApp() {
         type="text"
         name="website_url"
         tabIndex={-1}
-        autoComplete="off"
+        autoComplete="new-password"
         aria-hidden="true"
         className="pcf-honeypot"
       />

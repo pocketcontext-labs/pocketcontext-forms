@@ -108,8 +108,23 @@ func CreateFormsPortableBackup(ctx context.Context, dstPath, liveDB, projectDir,
 		ExtraLocal:         extraLocal,
 		MaxBytes:           maxBytes,
 		TempDir:            cacheDir,
-		SanitizeDB:         portablebackup.ScrubPocketBaseAuthSnapshot,
+		SanitizeDB:         sanitizeFormsBackupDB,
 	})
+}
+
+func sanitizeFormsBackupDB(ctx context.Context, dbPath string) error {
+	if err := portablebackup.ScrubPocketBaseAuthSnapshot(ctx, dbPath); err != nil {
+		return err
+	}
+	u := sqliteuri.File(dbPath)
+	u.RawQuery = "_busy_timeout=5000"
+	db, err := sql.Open("sqlite", u.String())
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	_, _ = db.ExecContext(ctx, `UPDATE forms_settings SET challenge_secret = '' WHERE challenge_secret != ''`)
+	return nil
 }
 
 // ReconcileRestoredOwner aligns a restored SQLite database with its destination

@@ -33,8 +33,15 @@ Always ensure the local server is running before running data commands:
 # Unpublish a form
 {{BINARY}} write form.unpublish '{"form_id":"<id>"}' --db "{{DB}}" --pretty
 
-# Read responses and drop-off stats
+# Read responses and drop-off stats (use status:"spam" to inspect flagged spam)
 {{BINARY}} read responses.list '{"form_id":"<id>","include_unfinished":true}' --db "{{DB}}" --pretty
+
+# Configure anti-spam (signed PoW challenge is on by default)
+{{BINARY}} write form.update '{"form_id":"<id>","settings":{"requireChallenge":true,"minSubmitMs":3000,"blockedDomains":["spam.example"]}}' --db "{{DB}}" --pretty
+
+# Triage spam responses
+{{BINARY}} write response.mark_spam '{"response_id":"<id>"}' --db "{{DB}}" --pretty
+{{BINARY}} write response.unmark_spam '{"response_id":"<id>"}' --db "{{DB}}" --pretty
 
 # Run read-only SQL over allowlisted tables
 {{BINARY}} sql "SELECT id, title, slug, status FROM forms ORDER BY updated DESC LIMIT 20" --db "{{DB}}" --pretty

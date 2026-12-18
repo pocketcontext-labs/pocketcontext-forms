@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Archive, ChevronRight, Download, Search, X } from "lucide-react";
+import { Archive, ChevronRight, Download, Search, ShieldAlert, ShieldCheck, X } from "lucide-react";
 import { api } from "../api";
 import {
   AlertDialog,
@@ -30,6 +30,7 @@ export function ResponsesTab({
   blocks: BlockRecord[];
 }) {
   const [includeUnfinished, setIncludeUnfinished] = useState(false);
+  const [showSpam, setShowSpam] = useState(false);
   const [search, setSearch] = useState("");
   const [offset, setOffset] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -51,7 +52,8 @@ export function ResponsesTab({
     try {
       const res = await api.readResponses({
         form_id: form.id,
-        include_unfinished: includeUnfinished,
+        status: showSpam ? "spam" : undefined,
+        include_unfinished: showSpam ? false : includeUnfinished,
         search: search.trim() || undefined,
         limit: PAGE_SIZE,
         offset,
@@ -64,7 +66,7 @@ export function ResponsesTab({
     } finally {
       setLoading(false);
     }
-  }, [form.id, includeUnfinished, search, offset]);
+  }, [form.id, includeUnfinished, showSpam, search, offset]);
 
   useEffect(() => {
     void load();
@@ -79,6 +81,18 @@ export function ResponsesTab({
       toast({ title: "CSV exported" });
     } catch (e) {
       toast({ title: "CSV export failed", description: String(e) });
+    }
+  };
+
+  const handleToggleSpam = async (resp: ResponseRecord) => {
+    try {
+      const op = resp.status === "spam" ? "response.unmark_spam" : "response.mark_spam";
+      await api.writeOp(op, { response_id: resp.id });
+      setDetail(null);
+      toast({ title: resp.status === "spam" ? "Restored from spam" : "Marked as spam" });
+      await load();
+    } catch (e) {
+      toast({ title: "Could not update response", description: String(e) });
     }
   };
 
@@ -149,24 +163,38 @@ export function ResponsesTab({
         </div>
 
         <div className="flex items-center justify-between sm:justify-end gap-3 flex-wrap">
-          <label className="inline-flex items-center gap-2.5 text-sm cursor-pointer">
-            <Switch
-              checked={includeUnfinished}
-              aria-label="Include unfinished responses"
-              onCheckedChange={(checked) => {
-                setIncludeUnfinished(checked);
-                setOffset(0);
-              }}
-            />
-            <span className="text-sm text-[var(--pc-text-muted)]">
-              Include unfinished
-            </span>
-          </label>
+          {!showSpam && (
+            <label className="inline-flex items-center gap-2.5 text-sm cursor-pointer">
+              <Switch
+                checked={includeUnfinished}
+                aria-label="Include unfinished responses"
+                onCheckedChange={(checked) => {
+                  setIncludeUnfinished(checked);
+                  setOffset(0);
+                }}
+              />
+              <span className="text-sm text-[var(--pc-text-muted)]">
+                Include unfinished
+              </span>
+            </label>
+          )}
+
+          <Button
+            variant={showSpam ? "primary" : "secondary"}
+            size="sm"
+            onClick={() => {
+              setShowSpam((v) => !v);
+              setOffset(0);
+            }}
+          >
+            <ShieldAlert size={14} />
+            Spam{stats.spam ? ` (${stats.spam})` : ""}
+          </Button>
 
           <Button
             variant="secondary"
             size="sm"
-            disabled={total === 0}
+            disabled={total === 0 || showSpam}
             onClick={() => void handleExportCSV()}
           >
             <Download size={14} />
@@ -217,7 +245,11 @@ export function ResponsesTab({
                               : "pc-chip--draft"
                           }`}
                         >
-                          {r.status === "completed" ? "Completed" : "Unfinished"}
+                          {r.status === "spam"
+                            ? `Spam${r.spam_reason ? ` · ${r.spam_reason}` : ""}`
+                            : r.status === "completed"
+                              ? "Completed"
+                              : "Unfinished"}
                         </span>
                         <ChevronRight size={14} className="text-[var(--pc-text-muted)] opacity-60" />
                       </span>
@@ -281,7 +313,11 @@ export function ResponsesTab({
                             : "pc-chip--draft"
                         }`}
                       >
-                        {r.status === "completed" ? "Completed" : "Unfinished"}
+                        {r.status === "spam"
+                          ? `Spam${r.spam_reason ? ` · ${r.spam_reason}` : ""}`
+                          : r.status === "completed"
+                            ? "Completed"
+                            : "Unfinished"}
                       </span>
                     </td>
                     <td
@@ -365,15 +401,34 @@ export function ResponsesTab({
                   </div>
                 ))}
               </div>
-              <div className="flex items-center justify-between pt-1">
-                <Button
-                  variant="danger"
-                  size="sm"
-                  onClick={() => setArchivingId(detail.id)}
-                >
-                  <Archive size={14} />
-                  Archive
-                </Button>
+              <div className="flex items-center justify-between gap-2 pt-1 flex-wrap">
+                <div className="flex items-center gap-2">
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => void handleToggleSpam(detail)}
+                  >
+                    {detail.status === "spam" ? (
+                      <>
+                        <ShieldCheck size={14} />
+                        Not spam
+                      </>
+                    ) : (
+                      <>
+                        <ShieldAlert size={14} />
+                        Mark spam
+                      </>
+                    )}
+                  </Button>
+                  <Button
+                    variant="danger"
+                    size="sm"
+                    onClick={() => setArchivingId(detail.id)}
+                  >
+                    <Archive size={14} />
+                    Archive
+                  </Button>
+                </div>
                 <DialogClose className="pc-btn pc-btn--secondary pc-btn--sm">
                   Close
                 </DialogClose>
