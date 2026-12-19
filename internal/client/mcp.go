@@ -227,8 +227,8 @@ type mcpFormsReadInput struct {
 }
 
 type mcpFormsWriteInput struct {
-	Op             string         `json:"op" jsonschema:"form.create, form.update, form.publish, form.unpublish, form.archive, form.restore, block.create, block.update, block.reorder, block.archive, response.archive, response.restore, response.mark_spam, or response.unmark_spam"`
-	Input          map[string]any `json:"input,omitempty" jsonschema:"operation parameters (e.g. title, slug, theme, settings including customTheme/requireChallenge/minSubmitMs/blockedDomains, blocks, form_id, block_id, response_id, expected_revision)"`
+	Op             string         `json:"op" jsonschema:"form.create, form.update, form.test_alert, form.publish, form.unpublish, form.archive, form.restore, block.create, block.update, block.reorder, block.archive, response.archive, response.restore, response.mark_spam, or response.unmark_spam"`
+	Input          map[string]any `json:"input,omitempty" jsonschema:"operation parameters (e.g. title, slug, theme, settings including customTheme/requireChallenge/minSubmitMs/blockedDomains, notify_webhook_url, notify_webhook_secret, notify_webhook_format, blocks, form_id, block_id, response_id, expected_revision)"`
 	IdempotencyKey string         `json:"idempotency_key,omitempty" jsonschema:"optional unique key to make retries safe"`
 	ReportedAgent  string         `json:"reported_agent,omitempty" jsonschema:"optional agent name recorded in form_events audit log"`
 }
@@ -254,7 +254,7 @@ func addMCPTools(server *mcp.Server, api http.Handler, cfg *appconfig.PublicConf
 		}
 		return c.FormsRead(strings.TrimSpace(in.Op), in.Input)
 	})
-	addMCPTool(server, api, cfg, "forms_write", "Create, edit, reorder, publish, unpublish, or archive forms, blocks, and responses.", false, func(c *Client, in mcpFormsWriteInput) (any, error) {
+	addMCPTool(server, api, cfg, "forms_write", "Create, edit, reorder, publish, unpublish, archive, or configure/test webhooks for forms, blocks, and responses.", false, func(c *Client, in mcpFormsWriteInput) (any, error) {
 		if strings.TrimSpace(in.Op) == "" {
 			return nil, mcpDiagnosticError("invalid_input", "op is required")
 		}

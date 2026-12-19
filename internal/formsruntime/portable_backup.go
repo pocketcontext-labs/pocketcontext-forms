@@ -124,6 +124,7 @@ func sanitizeFormsBackupDB(ctx context.Context, dbPath string) error {
 	}
 	defer db.Close()
 	_, _ = db.ExecContext(ctx, `UPDATE forms_settings SET challenge_secret = '' WHERE challenge_secret != ''`)
+	_, _ = db.ExecContext(ctx, `UPDATE forms SET notify_webhook_url = '', notify_webhook_secret = '', webhook_last_status = 0, webhook_last_error = '', webhook_last_delivery_at = ''`)
 	return nil
 }
 

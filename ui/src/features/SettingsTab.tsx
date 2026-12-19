@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Archive, ImagePlus, RotateCcw, X } from "lucide-react";
+import { Archive, ImagePlus, RotateCcw, Send, Webhook, X } from "lucide-react";
 import { api } from "../api";
 import {
   AlertDialog,
@@ -61,6 +61,11 @@ export function SettingsTab({
     (form.settings.blockedDomains || []).join("\n"),
   );
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [webhookUrl, setWebhookUrl] = useState("");
+  const [webhookSecret, setWebhookSecret] = useState("");
+  const [webhookFormat, setWebhookFormat] = useState(form.notify_webhook_format || "auto");
+  const [savingWebhook, setSavingWebhook] = useState(false);
+  const [testingWebhook, setTestingWebhook] = useState(false);
   const [colorDrafts, setColorDrafts] = useState<Partial<Record<ColorFieldKey, string>>>({});
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingPatchRef = useRef<Record<string, unknown> | null>(null);
@@ -72,6 +77,9 @@ export function SettingsTab({
     setSlug(form.slug);
     setMinSubmitMs(String(form.settings.minSubmitMs ?? 1500));
     setBlockedDomainsText((form.settings.blockedDomains || []).join("\n"));
+    setWebhookUrl("");
+    setWebhookSecret("");
+    setWebhookFormat(form.notify_webhook_format || "auto");
     setColorDrafts({});
   }, [form.id]);
 
@@ -585,6 +593,175 @@ export function SettingsTab({
             </div>
           )}
         </div>
+      </section>
+
+      <section className="pc-card p-4 sm:p-6 space-y-4">
+        <div className="flex items-center gap-2">
+          <Webhook size={16} className="text-[var(--pc-accent)] shrink-0" />
+          <div>
+            <h2 className="text-base font-semibold">Webhook notifications</h2>
+            <p className="text-xs text-[var(--pc-text-muted)] mt-0.5">
+              POST completed responses to PocketContext Flow, Slack, Discord, ntfy, or any HTTPS endpoint. Signed with{" "}
+              <code className="font-mono">X-PocketContext-Signature: sha256=…</code> when a secret is set.
+            </p>
+          </div>
+        </div>
+
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            setSavingWebhook(true);
+            try {
+              const patch: Record<string, unknown> = {
+                notify_webhook_format: webhookFormat,
+              };
+              if (webhookUrl.trim()) patch.notify_webhook_url = webhookUrl.trim();
+              if (webhookSecret.trim()) patch.notify_webhook_secret = webhookSecret.trim();
+              await persistUpdate(patch);
+              setWebhookUrl("");
+              setWebhookSecret("");
+              toast({ title: "Webhook settings saved" });
+            } finally {
+              setSavingWebhook(false);
+            }
+          }}
+          className="space-y-3"
+        >
+          <div className="grid grid-cols-1 sm:grid-cols-[1fr_140px] gap-2.5">
+            <label className="block space-y-1 text-xs font-medium text-[var(--pc-text-muted)]">
+              <span>Webhook URL (write-only)</span>
+              <input
+                type="url"
+                value={webhookUrl}
+                onChange={(e) => setWebhookUrl(e.target.value)}
+                placeholder={
+                  form.webhook_configured
+                    ? "Saved (••••••••) — enter new URL to replace"
+                    : "https://your-flow.pocketcontext.store/hooks/lead"
+                }
+                className="pc-input w-full text-xs font-mono text-[var(--pc-text)]"
+              />
+            </label>
+            <label className="block space-y-1 text-xs font-medium text-[var(--pc-text-muted)]">
+              <span>Format</span>
+              <select
+                value={webhookFormat}
+                onChange={(e) => setWebhookFormat(e.target.value)}
+                aria-label="Webhook format"
+                className="pc-select w-full text-xs font-mono text-[var(--pc-text)]"
+              >
+                <option value="auto">auto</option>
+                <option value="generic">generic</option>
+                <option value="slack">slack</option>
+                <option value="discord">discord</option>
+                <option value="ntfy">ntfy</option>
+              </select>
+            </label>
+          </div>
+
+          <label className="block space-y-1 text-xs font-medium text-[var(--pc-text-muted)]">
+            <span>Webhook signing secret (optional, write-only HMAC-SHA256)</span>
+            <input
+              type="password"
+              value={webhookSecret}
+              onChange={(e) => setWebhookSecret(e.target.value)}
+              autoComplete="new-password"
+              placeholder={
+                form.webhook_secret_configured
+                  ? "Saved (••••••••) — enter new secret to replace"
+                  : "whsec_… (for PocketContext Flow X-PocketContext-Signature)"
+              }
+              className="pc-input w-full text-xs font-mono text-[var(--pc-text)]"
+            />
+          </label>
+
+          {form.webhook_last_delivery_at && (
+            <div className="rounded-lg border border-[var(--pc-border)] bg-[var(--pc-surface-subtle)]/50 px-3 py-2 text-[11px] flex flex-wrap items-center justify-between gap-2">
+              <span className={form.webhook_last_error ? "text-amber-700 dark:text-amber-300" : "text-[var(--pc-text-muted)]"}>
+                Last webhook delivery:{" "}
+                <strong className="font-mono">
+                  {form.webhook_last_status ? `HTTP ${form.webhook_last_status}` : "error"}
+                </strong>
+                {form.webhook_last_error ? ` — ${form.webhook_last_error}` : " — delivered"}
+              </span>
+              <span className="font-mono text-[var(--pc-text-muted)]">
+                {form.webhook_last_delivery_at.slice(0, 19).replace("T", " ")} UTC
+              </span>
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center gap-2 pt-0.5">
+            <Button type="submit" variant="primary" size="sm" disabled={savingWebhook}>
+              {savingWebhook ? "Saving…" : "Save webhook"}
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              disabled={testingWebhook || !form.webhook_configured}
+              onClick={async () => {
+                setTestingWebhook(true);
+                try {
+                  const res = await api.writeOp<{ ok: boolean; form?: FormRecord }>("form.test_alert", {
+                    form_id: formRef.current.id,
+                  });
+                  if (res.form) onFormChange(res.form);
+                  toast({ title: "Test webhook delivered" });
+                } catch (err) {
+                  toast({
+                    title: "Webhook test failed",
+                    description: err instanceof Error ? err.message : "Could not deliver webhook",
+                  });
+                } finally {
+                  setTestingWebhook(false);
+                }
+              }}
+            >
+              <Send size={13} /> {testingWebhook ? "Sending…" : "Send test"}
+            </Button>
+            {form.webhook_secret_configured && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={savingWebhook}
+                onClick={async () => {
+                  setSavingWebhook(true);
+                  try {
+                    await persistUpdate({ notify_webhook_secret: "" });
+                    setWebhookSecret("");
+                    toast({ title: "Webhook signing secret cleared" });
+                  } finally {
+                    setSavingWebhook(false);
+                  }
+                }}
+              >
+                Clear secret
+              </Button>
+            )}
+            {form.webhook_configured && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={savingWebhook}
+                onClick={async () => {
+                  setSavingWebhook(true);
+                  try {
+                    await persistUpdate({ notify_webhook_url: "", notify_webhook_secret: "" });
+                    setWebhookUrl("");
+                    setWebhookSecret("");
+                    toast({ title: "Webhook cleared" });
+                  } finally {
+                    setSavingWebhook(false);
+                  }
+                }}
+              >
+                Clear webhook
+              </Button>
+            )}
+          </div>
+        </form>
       </section>
 
       <section className="pc-card p-4 sm:p-6 space-y-4">

@@ -61,6 +61,12 @@ export interface FormRecord {
   logo_asset_id: string;
   logo_url: string;
   settings: FormSettings;
+  webhook_configured?: boolean;
+  webhook_secret_configured?: boolean;
+  notify_webhook_format?: string;
+  webhook_last_status?: number;
+  webhook_last_error?: string;
+  webhook_last_delivery_at?: string;
   revision: number;
   published_at: string;
   archived_at: string;

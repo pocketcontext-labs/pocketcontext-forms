@@ -507,6 +507,7 @@ func registerPublicRoutes(e *core.ServeEvent, uiFS fs.FS) {
 
 		actualHash := hashToken(token)
 		var savedRespID, savedStatus, savedSpamReason string
+		var savedWebhookPayload *WebhookResponsePayload
 		err = re.App.RunInTransaction(func(tx core.App) error {
 			resp, err := tx.FindFirstRecordByFilter(
 				"form_responses",
@@ -658,6 +659,10 @@ func registerPublicRoutes(e *core.ServeEvent, uiFS fs.FS) {
 			}
 			savedRespID = resp.Id
 			savedStatus = resp.GetString("status")
+			if body.Complete && savedSpamReason == "" {
+				p := buildWebhookResponsePayload(resp.Id, savedStatus, resp.GetString("started_at"), resp.GetString("completed_at"), answers, activeBlocks)
+				savedWebhookPayload = &p
+			}
 			return nil
 		})
 		if err != nil {
@@ -671,6 +676,20 @@ func registerPublicRoutes(e *core.ServeEvent, uiFS fs.FS) {
 				RecordID: savedRespID,
 				Summary:  fmt.Sprintf("New completed response for form %q", form.GetString("title")),
 			})
+			if whURL := strings.TrimSpace(form.GetString("notify_webhook_url")); whURL != "" && savedWebhookPayload != nil {
+				whSecret := strings.TrimSpace(form.GetString("notify_webhook_secret"))
+				whFmt := strings.TrimSpace(form.GetString("notify_webhook_format"))
+				go deliverFormResponseWebhookWithRetry(
+					re.App,
+					form.Id,
+					form.GetString("slug"),
+					form.GetString("title"),
+					whURL,
+					whFmt,
+					whSecret,
+					*savedWebhookPayload,
+				)
+			}
 		}
 		publicStatus := savedStatus
 		if savedSpamReason != "" {

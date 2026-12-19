@@ -12,6 +12,10 @@
       "revision",
       "published_at",
       "archived_at",
+      "notify_webhook_format",
+      "webhook_last_status",
+      "webhook_last_error",
+      "webhook_last_delivery_at",
       "created",
       "updated"
     ],

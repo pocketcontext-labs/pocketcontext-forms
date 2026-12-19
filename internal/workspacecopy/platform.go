@@ -266,6 +266,8 @@ func sanitizeFormsExportDB(ctx context.Context, dbPath string) error {
 	if _, err := conn.ExecContext(ctx, "PRAGMA trusted_schema = OFF"); err != nil {
 		return err
 	}
+	_, _ = conn.ExecContext(ctx, `UPDATE forms_settings SET challenge_secret = '' WHERE challenge_secret != ''`)
+	_, _ = conn.ExecContext(ctx, `UPDATE forms SET notify_webhook_url = '', notify_webhook_secret = '', webhook_last_status = 0, webhook_last_error = '', webhook_last_delivery_at = ''`)
 	_, err = conn.ExecContext(ctx, "VACUUM")
 	return err
 }

@@ -62,20 +62,30 @@ func formToMap(rec *core.Record) map[string]any {
 	if logoID != "" {
 		logoURL = "/api/forms/asset/" + logoID
 	}
+	whFmt := strings.TrimSpace(rec.GetString("notify_webhook_format"))
+	if whFmt == "" {
+		whFmt = "auto"
+	}
 	return map[string]any{
-		"id":            rec.Id,
-		"title":         rec.GetString("title"),
-		"slug":          rec.GetString("slug"),
-		"status":        rec.GetString("status"),
-		"theme":         rec.GetString("theme"),
-		"logo_asset_id": logoID,
-		"logo_url":      logoURL,
-		"settings":      ParseFormSettings(rec.GetString("settings_json")),
-		"revision":      rec.GetInt("revision"),
-		"published_at":  rec.GetString("published_at"),
-		"archived_at":   rec.GetString("archived_at"),
-		"created":       rec.GetString("created"),
-		"updated":       rec.GetString("updated"),
+		"id":                        rec.Id,
+		"title":                     rec.GetString("title"),
+		"slug":                      rec.GetString("slug"),
+		"status":                    rec.GetString("status"),
+		"theme":                     rec.GetString("theme"),
+		"logo_asset_id":             logoID,
+		"logo_url":                  logoURL,
+		"settings":                  ParseFormSettings(rec.GetString("settings_json")),
+		"webhook_configured":        strings.TrimSpace(rec.GetString("notify_webhook_url")) != "",
+		"webhook_secret_configured": strings.TrimSpace(rec.GetString("notify_webhook_secret")) != "",
+		"notify_webhook_format":     whFmt,
+		"webhook_last_status":       rec.GetInt("webhook_last_status"),
+		"webhook_last_error":        rec.GetString("webhook_last_error"),
+		"webhook_last_delivery_at":  rec.GetString("webhook_last_delivery_at"),
+		"revision":                  rec.GetInt("revision"),
+		"published_at":              rec.GetString("published_at"),
+		"archived_at":               rec.GetString("archived_at"),
+		"created":                   rec.GetString("created"),
+		"updated":                   rec.GetString("updated"),
 	}
 }
 
@@ -614,6 +624,10 @@ func handleWriteCtx(ctx context.Context, app core.App, op string, input map[stri
 		}
 	}
 
+	if op == "form.test_alert" {
+		return handleFormTestAlert(app, input)
+	}
+
 	var result any
 	err := app.RunInTransaction(func(tx core.App) error {
 		var txErr error
@@ -814,6 +828,37 @@ func execWriteOp(app core.App, op string, input map[string]any, actor, reportedA
 			}
 			b, _ := json.Marshal(cur)
 			form.Set("settings_json", string(b))
+		}
+		if rawWH, hasWH := input["notify_webhook_url"]; hasWH {
+			wh := strings.TrimSpace(strVal(rawWH))
+			if wh != "" {
+				if err := validatePublicWebhookURL(wh); err != nil {
+					return nil, badReq(err.Error())
+				}
+			} else {
+				form.Set("webhook_last_status", 0)
+				form.Set("webhook_last_error", "")
+				form.Set("webhook_last_delivery_at", "")
+			}
+			form.Set("notify_webhook_url", wh)
+		}
+		if rawSec, hasSec := input["notify_webhook_secret"]; hasSec {
+			sec := strings.TrimSpace(strVal(rawSec))
+			if sec != "" {
+				if err := validateWebhookSecret(sec); err != nil {
+					return nil, badReq(err.Error())
+				}
+			}
+			form.Set("notify_webhook_secret", sec)
+		}
+		if v, ok := input["notify_webhook_format"].(string); ok && strings.TrimSpace(v) != "" {
+			fmtVal := strings.ToLower(strings.TrimSpace(v))
+			switch fmtVal {
+			case "auto", "generic", "slack", "discord", "ntfy":
+				form.Set("notify_webhook_format", fmtVal)
+			default:
+				return nil, badReq("Unsupported notify_webhook_format.")
+			}
 		}
 		if err := bumpRevision(app, form); err != nil {
 			return nil, err
@@ -1175,6 +1220,82 @@ func execWriteOp(app core.App, op string, input map[string]any, actor, reportedA
 	default:
 		return nil, badReq(fmt.Sprintf("unknown write operation %q", op))
 	}
+}
+
+func handleFormTestAlert(app core.App, input map[string]any) (any, error) {
+	form, err := loadActiveForm(app, input)
+	if err != nil {
+		return nil, err
+	}
+	whURL := strings.TrimSpace(form.GetString("notify_webhook_url"))
+	if whURL == "" {
+		return nil, badReq("No webhook URL is configured on this form.")
+	}
+	whSecret := strings.TrimSpace(form.GetString("notify_webhook_secret"))
+	whFmt := strings.TrimSpace(form.GetString("notify_webhook_format"))
+	blocks, _ := findActiveBlocks(app, form.Id)
+
+	sampleAnswers := map[string]any{}
+	for _, blk := range blocks {
+		bt := blk.GetString("type")
+		if !IsQuestionBlock(bt) {
+			continue
+		}
+		opts := ParseBlockOptions(blk.GetString("options_json"))
+		switch bt {
+		case "email":
+			sampleAnswers[blk.Id] = "ada@example.com"
+		case "number":
+			sampleAnswers[blk.Id] = 25
+		case "date":
+			sampleAnswers[blk.Id] = "2026-12-18"
+		case "yes_no":
+			sampleAnswers[blk.Id] = true
+		case "multiple_choice", "dropdown":
+			if len(opts.Choices) > 0 {
+				sampleAnswers[blk.Id] = opts.Choices[0]
+			} else {
+				sampleAnswers[blk.Id] = "Option A"
+			}
+		case "checkboxes":
+			if len(opts.Choices) > 0 {
+				sampleAnswers[blk.Id] = []string{opts.Choices[0]}
+			} else {
+				sampleAnswers[blk.Id] = []string{"Option A"}
+			}
+		default:
+			titleLower := strings.ToLower(blk.GetString("title"))
+			switch {
+			case strings.Contains(titleLower, "name"):
+				sampleAnswers[blk.Id] = "Ada Lovelace"
+			case strings.Contains(titleLower, "company") || strings.Contains(titleLower, "org"):
+				sampleAnswers[blk.Id] = "Analytical Engines"
+			default:
+				sampleAnswers[blk.Id] = "Test response from PocketContext Forms"
+			}
+		}
+	}
+	now := nowUTC()
+	testPayload := buildWebhookResponsePayload("test", "completed", now, now, sampleAnswers, blocks)
+	if len(testPayload.Payload) == 0 {
+		testPayload.Payload = map[string]any{
+			"name":       "Ada Lovelace",
+			"email":      "ada@example.com",
+			"company":    "Analytical Engines",
+			"seat_count": 25,
+			"message":    "This is a test webhook from PocketContext Forms.",
+		}
+	}
+	status, err := sendFormResponseWebhook(whURL, whFmt, whSecret, form.Id, form.GetString("slug"), form.GetString("title"), testPayload, true)
+	recordFormWebhookTelemetry(app, form.Id, status, sanitizeWebhookError(err, whURL, whSecret))
+	if err != nil {
+		return nil, badReq("Webhook test failed: " + sanitizeWebhookError(err, whURL, whSecret))
+	}
+	reloaded, _ := app.FindRecordById("forms", form.Id)
+	if reloaded != nil {
+		return map[string]any{"ok": true, "sent": []string{"webhook"}, "status_code": status, "form": formToMap(reloaded)}, nil
+	}
+	return map[string]any{"ok": true, "sent": []string{"webhook"}, "status_code": status}, nil
 }
 
 func applyFormSettingsPatch(cur *FormSettings, sMap map[string]any) error {

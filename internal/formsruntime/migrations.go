@@ -16,6 +16,9 @@ func init() {
 	core.AppMigrations.Register(migrate1810000500FormsAntiSpam, func(app core.App) error {
 		return errors.New("Forms anti-spam schema rollback requires a deliberate backup restore.")
 	}, "1810000500_forms_antispam.js")
+	core.AppMigrations.Register(migrate1810000600FormsWebhooks, func(app core.App) error {
+		return errors.New("Forms webhooks rollback requires a deliberate backup restore.")
+	}, "1810000600_forms_webhooks.js")
 }
 
 func strPtr(s string) *string { return &s }
@@ -42,6 +45,12 @@ func migrate1810000300FormsSchema(app core.App) error {
 			&core.NumberField{Name: "revision", OnlyInt: true},
 			&core.TextField{Name: "published_at", Max: 64},
 			&core.TextField{Name: "archived_at", Max: 64},
+			&core.TextField{Name: "notify_webhook_url", Hidden: true, Max: 2048},
+			&core.TextField{Name: "notify_webhook_secret", Hidden: true, Max: 1024},
+			&core.TextField{Name: "notify_webhook_format", Max: 32},
+			&core.NumberField{Name: "webhook_last_status", OnlyInt: true},
+			&core.TextField{Name: "webhook_last_error", Max: 512},
+			&core.TextField{Name: "webhook_last_delivery_at", Max: 64},
 			&core.AutodateField{Name: "created", OnCreate: true},
 			&core.AutodateField{Name: "updated", OnCreate: true, OnUpdate: true},
 		)
@@ -237,6 +246,42 @@ func migrate1810000500FormsAntiSpam(app core.App) error {
 		}
 		if col.Fields.GetByName("challenge_issued_ms") == nil {
 			col.Fields.Add(&core.NumberField{Name: "challenge_issued_ms", OnlyInt: true})
+			changed = true
+		}
+		if changed {
+			if err := app.Save(col); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func migrate1810000600FormsWebhooks(app core.App) error {
+	if col, err := app.FindCollectionByNameOrId("forms"); err == nil {
+		changed := false
+		if col.Fields.GetByName("notify_webhook_url") == nil {
+			col.Fields.Add(&core.TextField{Name: "notify_webhook_url", Hidden: true, Max: 2048})
+			changed = true
+		}
+		if col.Fields.GetByName("notify_webhook_secret") == nil {
+			col.Fields.Add(&core.TextField{Name: "notify_webhook_secret", Hidden: true, Max: 1024})
+			changed = true
+		}
+		if col.Fields.GetByName("notify_webhook_format") == nil {
+			col.Fields.Add(&core.TextField{Name: "notify_webhook_format", Max: 32})
+			changed = true
+		}
+		if col.Fields.GetByName("webhook_last_status") == nil {
+			col.Fields.Add(&core.NumberField{Name: "webhook_last_status", OnlyInt: true})
+			changed = true
+		}
+		if col.Fields.GetByName("webhook_last_error") == nil {
+			col.Fields.Add(&core.TextField{Name: "webhook_last_error", Max: 512})
+			changed = true
+		}
+		if col.Fields.GetByName("webhook_last_delivery_at") == nil {
+			col.Fields.Add(&core.TextField{Name: "webhook_last_delivery_at", Max: 64})
 			changed = true
 		}
 		if changed {
