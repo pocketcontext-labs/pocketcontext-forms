@@ -187,13 +187,37 @@ try {
 
   await frame.getByRole("button", { name: "Start" }).click();
   await frame.locator("input.pcf-input").fill("Grace Hopper");
+  // Wait past the default anti-spam minSubmitMs (1500ms) so the synthetic submission is not routed to Spam.
+  await hostPage.waitForTimeout(1650);
   await frame.getByRole("button", { name: "Submit" }).click();
   await frame.getByText("Thank you!").waitFor({ timeout: 10000 });
   await visitorCtx.close();
 
-  // Owner verifies response in Responses tab
+  // Owner verifies response in Responses tab and archive confirmation dialog layout
   await page.getByRole("tab", { name: "Responses" }).click();
-  await page.getByText("Grace Hopper").waitFor({ timeout: 10000 });
+  const responseCell = page.getByRole("cell", { name: "Grace Hopper" });
+  await responseCell.waitFor({ timeout: 10000 });
+  await responseCell.click();
+  const detailDialog = page.locator('[data-slot="dialog-content"]');
+  await detailDialog.waitFor({ timeout: 5000 });
+  const detailBefore = await detailDialog.boundingBox();
+  assert.ok(detailBefore && detailBefore.y > 20, `expected centered response detail dialog, got ${JSON.stringify(detailBefore)}`);
+  await detailDialog.getByRole("button", { name: "Archive" }).click();
+  const confirmDialog = page.locator('[data-slot="alert-dialog-content"]');
+  await confirmDialog.waitFor({ timeout: 5000 });
+  const detailAfter = await detailDialog.boundingBox();
+  const confirmBox = await confirmDialog.boundingBox();
+  assert.ok(detailAfter && confirmBox, "expected both dialogs to have bounding boxes");
+  assert.ok(
+    Math.abs(detailAfter.y - detailBefore.y) < 2,
+    `response detail dialog shifted when Archive opened: before=${detailBefore.y}, after=${detailAfter.y}`,
+  );
+  assert.ok(
+    confirmBox.width < detailAfter.width,
+    `expected confirmation dialog (${confirmBox.width}px) narrower than detail dialog (${detailAfter.width}px)`,
+  );
+  await confirmDialog.getByRole("button", { name: "Cancel" }).click();
+  await detailDialog.getByRole("button", { name: "Close" }).first().click();
   assert.equal(pageErrors.length, 0, `Admin page errors: ${pageErrors.join("; ")}`);
 
   await ownerCtx.close();
