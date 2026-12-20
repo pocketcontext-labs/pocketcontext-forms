@@ -79,7 +79,7 @@ export function BackupsDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogBackdrop className="pc-dialog-backdrop" />
-      <DialogContent className="pc-dialog-content space-y-5">
+      <DialogContent className="pc-dialog-content gap-5">
         <div className="flex items-start justify-between gap-3">
           <div>
             <DialogTitle className="text-lg font-semibold">

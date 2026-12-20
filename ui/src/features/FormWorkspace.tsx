@@ -107,7 +107,8 @@ export function FormWorkspace({
   const previewBlock = blocks[previewIdx];
 
   return (
-    <div className="max-w-6xl mx-auto space-y-5">
+    <>
+      <div className="max-w-6xl mx-auto space-y-5">
       {/* Top workspace header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2 min-w-0 text-sm">
@@ -235,6 +236,7 @@ export function FormWorkspace({
           <ResponsesTab form={form} blocks={blocks} />
         </TabsPanel>
       </Tabs>
+      </div>
 
       {/* Interactive full-flow owner preview modal */}
       <Dialog open={previewOpen} onOpenChange={setPreviewOpen}>
@@ -309,6 +311,6 @@ export function FormWorkspace({
           </div>
         </DialogContent>
       </Dialog>
-    </div>
+    </>
   );
 }

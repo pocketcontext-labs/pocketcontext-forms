@@ -200,7 +200,8 @@ export function SettingsTab({
   };
 
   return (
-    <div className="max-w-2xl space-y-5 sm:space-y-6">
+    <>
+      <div className="max-w-2xl space-y-5 sm:space-y-6">
       <section className="pc-card p-4 sm:p-6 space-y-5">
         <h2 className="text-base font-semibold">General</h2>
 
@@ -853,28 +854,29 @@ export function SettingsTab({
           <Archive size={14} />
           Archive form
         </Button>
-
-        <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
-          <AlertDialogBackdrop className="pc-dialog-backdrop" />
-          <AlertDialogContent className="pc-dialog-content space-y-4">
-            <AlertDialogTitle className="text-lg font-semibold">
-              Archive “{form.title}”?
-            </AlertDialogTitle>
-            <AlertDialogDescription className="text-sm text-[var(--pc-text-muted)]">
-              The public link <code>/f/{form.slug}</code> will immediately stop accepting
-              responses. Records remain preserved in backups and SQL history.
-            </AlertDialogDescription>
-            <div className="flex justify-end gap-2 pt-2">
-              <AlertDialogClose className="pc-btn pc-btn--secondary">
-                Cancel
-              </AlertDialogClose>
-              <Button variant="danger" onClick={() => void handleArchive()}>
-                Archive form
-              </Button>
-            </div>
-          </AlertDialogContent>
-        </AlertDialog>
       </section>
-    </div>
+      </div>
+
+      <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
+        <AlertDialogBackdrop className="pc-dialog-backdrop" />
+        <AlertDialogContent className="pc-dialog-content">
+          <AlertDialogTitle className="text-lg font-semibold">
+            Archive “{form.title}”?
+          </AlertDialogTitle>
+          <AlertDialogDescription className="text-sm text-[var(--pc-text-muted)]">
+            The public link <code>/f/{form.slug}</code> will immediately stop accepting
+            responses. Records remain preserved in backups and SQL history.
+          </AlertDialogDescription>
+          <div className="flex justify-end gap-2 pt-1">
+            <AlertDialogClose className="pc-btn pc-btn--secondary">
+              Cancel
+            </AlertDialogClose>
+            <Button variant="danger" onClick={() => void handleArchive()}>
+              Archive form
+            </Button>
+          </div>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
   );
 }

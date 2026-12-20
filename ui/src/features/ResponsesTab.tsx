@@ -109,7 +109,8 @@ export function ResponsesTab({
   };
 
   return (
-    <div className="space-y-5">
+    <>
+      <div className="space-y-5">
       {/* 3 stat cards + drop-off insight */}
       <div className="grid grid-cols-3 gap-2.5 sm:gap-4">
         <div className="pc-card p-3.5 sm:p-5">
@@ -369,11 +370,12 @@ export function ResponsesTab({
           </div>
         </div>
       )}
+      </div>
 
       {/* Response Detail Modal (fixes truncated-cell UX) */}
       <Dialog open={detail !== null} onOpenChange={(o) => !o && setDetail(null)}>
         <DialogBackdrop className="pc-dialog-backdrop" />
-        <DialogContent className="pc-dialog-content space-y-4">
+        <DialogContent className="pc-dialog-content">
           {detail && (
             <>
               <div className="flex items-start justify-between gap-3">
@@ -444,7 +446,7 @@ export function ResponsesTab({
         onOpenChange={(o) => !o && setArchivingId(null)}
       >
         <AlertDialogBackdrop className="pc-dialog-backdrop" />
-        <AlertDialogContent className="pc-dialog-content space-y-4">
+        <AlertDialogContent className="pc-dialog-content">
           <AlertDialogTitle className="text-lg font-semibold">
             Archive this response?
           </AlertDialogTitle>
@@ -452,7 +454,7 @@ export function ResponsesTab({
             It will be hidden from response stats and CSV exports while remaining in
             database history.
           </AlertDialogDescription>
-          <div className="flex justify-end gap-2">
+          <div className="flex justify-end gap-2 pt-1">
             <AlertDialogClose className="pc-btn pc-btn--secondary">
               Cancel
             </AlertDialogClose>
@@ -465,7 +467,7 @@ export function ResponsesTab({
           </div>
         </AlertDialogContent>
       </AlertDialog>
-    </div>
+    </>
   );
 }
 

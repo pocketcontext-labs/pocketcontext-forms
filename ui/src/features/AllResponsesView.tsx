@@ -176,7 +176,8 @@ export function AllResponsesView({
   };
 
   return (
-    <div className="max-w-5xl mx-auto space-y-6">
+    <>
+      <div className="max-w-5xl mx-auto space-y-6">
       <div className="flex items-center justify-between gap-4 flex-wrap">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Responses</h1>
@@ -479,11 +480,12 @@ export function AllResponsesView({
           )}
         </div>
       )}
+      </div>
 
       {/* Response detail modal */}
       <Dialog open={detail !== null} onOpenChange={(open) => !open && setDetail(null)}>
         <DialogBackdrop className="pc-dialog-backdrop" />
-        <DialogContent className="pc-dialog-content space-y-4">
+        <DialogContent className="pc-dialog-content">
           {detail && (
             <>
               <div className="flex items-start justify-between gap-3">
@@ -597,14 +599,14 @@ export function AllResponsesView({
         onOpenChange={(open) => !open && setArchivingId(null)}
       >
         <AlertDialogBackdrop className="pc-dialog-backdrop" />
-        <AlertDialogContent className="pc-dialog-content space-y-4">
+        <AlertDialogContent className="pc-dialog-content">
           <AlertDialogTitle className="text-lg font-semibold">
             Archive response?
           </AlertDialogTitle>
           <AlertDialogDescription className="text-sm text-[var(--pc-text-muted)]">
             This removes the response from your active list while preserving it in backups.
           </AlertDialogDescription>
-          <div className="flex justify-end gap-2 pt-2">
+          <div className="flex justify-end gap-2 pt-1">
             <AlertDialogClose className="pc-btn pc-btn--secondary">
               Cancel
             </AlertDialogClose>
@@ -617,6 +619,6 @@ export function AllResponsesView({
           </div>
         </AlertDialogContent>
       </AlertDialog>
-    </div>
+    </>
   );
 }
